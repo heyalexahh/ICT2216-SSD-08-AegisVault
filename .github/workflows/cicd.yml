@@ -55,7 +55,7 @@ jobs:
           trivy image "$IMG" --severity HIGH,CRITICAL \
             --format sarif --output "trivy-${{ matrix.name }}.sarif" --exit-code 0
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: trivy-image-${{ matrix.name }}
