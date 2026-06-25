@@ -1,0 +1,128 @@
+# AegisVault — CI Checks (.github/workflows/ci-checks.yml)
+# Runs on every push + PR to main. All jobs PARALLEL. Security scanners are
+# report-only (won't fail the build) so history stays green; flip to blocking
+# once the code is clean.  Stack: .NET 10 LTS, Node 24 LTS.
+name: CI Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  DOTNET_VERSION: "10.0.x"
+  NODE_VERSION: "24"
+
+permissions:
+  contents: read
+
+jobs:
+  eslint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - working-directory: frontend
+        run: npm ci
+      - working-directory: frontend
+        run: npx eslint .
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - working-directory: frontend
+        run: npm ci
+      - working-directory: frontend
+        run: npx tsc --noEmit
+
+  dotnet-build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - working-directory: backend
+        run: dotnet restore
+      - working-directory: backend
+        run: dotnet build --no-restore --configuration Release
+      - working-directory: backend
+        run: dotnet test --no-build --configuration Release
+
+  semgrep:
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep scan (C# + JS + TS + secrets + OWASP)
+        run: |
+          semgrep scan \
+            --config "p/security-audit" \
+            --config "p/secrets" \
+            --config "p/csharp" \
+            --config "p/javascript" \
+            --config "p/typescript" \
+            --config "p/owasp-top-ten" \
+            --sarif --output semgrep.sarif --metrics off || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          if-no-files-found: ignore
+
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ runner.os }}
+      - name: Install Trivy
+        run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+      - name: Trivy filesystem scan (vulns + secrets)
+        run: trivy fs . --scanners vuln,secret --severity HIGH,CRITICAL --format sarif --output trivy-fs.sarif --exit-code 0
+      - name: Generate SBOM (CycloneDX) — OWASP 2025 A03 evidence
+        run: trivy fs . --format cyclonedx --output sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-and-sbom
+          path: |
+            trivy-fs.sarif
+            sbom.cdx.json
+          if-no-files-found: ignore
+
+  dotnet-deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - working-directory: backend
+        run: dotnet restore
+      - name: Audit vulnerable NuGet packages
+        working-directory: backend
+        run: |
+          dotnet list package --vulnerable --include-transitive
+          dotnet list package --vulnerable --include-transitive --format json > ../dotnet-vuln.json || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dotnet-vuln-report
+          path: dotnet-vuln.json
+          if-no-files-found: ignore
