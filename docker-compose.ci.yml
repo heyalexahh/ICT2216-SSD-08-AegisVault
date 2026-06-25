@@ -1,0 +1,55 @@
+# Ephemeral CI stack for the ZAP baseline (zap.yml). Throwaway: tmpfs DBs, no
+# Cloudflare, no real SES/Etherscan. nginx published on localhost:8080.
+# Run by CI; locally:  docker compose -f docker-compose.ci.yml up --build
+name: aegisvault-ci
+
+services:
+  db-app:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: ci_only_pw
+      POSTGRES_DB: aegisvault
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis -d aegisvault"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  db-audit:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: audit
+      POSTGRES_PASSWORD: ci_only_audit_pw
+      POSTGRES_DB: aegisvault_audit
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U audit -d aegisvault_audit"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    environment:
+      ASPNETCORE_ENVIRONMENT: CI
+      ASPNETCORE_HTTP_PORTS: "5000"
+      ConnectionStrings__AppDb: "Host=db-app;Port=5432;Database=aegisvault;Username=aegis;Password=ci_only_pw"
+      ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit;Password=ci_only_audit_pw"
+      Features__EmailEnabled: "false"          # <-- match your real config key (no SES in CI)
+      Features__BlockExplorerEnabled: "false"  # <-- match your real config key (no Etherscan in CI)
+    depends_on:
+      db-app:   { condition: service_healthy }
+      db-audit: { condition: service_healthy }
+
+  frontend:
+    build: ./frontend
+
+  nginx:
+    build: ./nginx
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+      - frontend

@@ -1,0 +1,19 @@
+# ---- build stage ----
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY AegisVault.sln .
+COPY AegisVault.Api/AegisVault.Api.csproj AegisVault.Api/
+COPY AegisVault.Tests/AegisVault.Tests.csproj AegisVault.Tests/
+RUN dotnet restore AegisVault.Api/AegisVault.Api.csproj
+COPY . .
+RUN dotnet publish AegisVault.Api/AegisVault.Api.csproj -c Release -o /app /p:UseAppHost=false
+
+# ---- runtime stage ----
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+COPY --from=build /app .
+ENV ASPNETCORE_HTTP_PORTS=5000
+EXPOSE 5000
+# Run as the built-in non-root user (security baseline)
+USER $APP_UID
+ENTRYPOINT ["dotnet", "AegisVault.Api.dll"]
