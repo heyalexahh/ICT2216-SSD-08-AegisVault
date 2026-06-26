@@ -76,7 +76,7 @@ jobs:
             --config "p/typescript" \
             --config "p/owasp-top-ten" \
             --sarif --output semgrep.sarif --metrics off || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: semgrep-sarif
@@ -97,7 +97,7 @@ jobs:
         run: trivy fs . --scanners vuln,secret --severity HIGH,CRITICAL --format sarif --output trivy-fs.sarif --exit-code 0
       - name: Generate SBOM (CycloneDX) — OWASP 2025 A03 evidence
         run: trivy fs . --format cyclonedx --output sbom.cdx.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: trivy-and-sbom
@@ -120,7 +120,7 @@ jobs:
         run: |
           dotnet list package --vulnerable --include-transitive
           dotnet list package --vulnerable --include-transitive --format json > ../dotnet-vuln.json || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: dotnet-vuln-report
