@@ -32,6 +32,12 @@ describe("completed skeleton routes", () => {
     expect(await screen.findByText(/risk score/i)).toBeInTheDocument();
   });
 
+  it("only highlights Submit Transaction on the submit route", async () => {
+    renderAppAt("/app/transactions/submit", Role.User);
+    expect(await screen.findByRole("link", { name: /submit transaction/i })).toHaveClass("active");
+    expect(screen.getByRole("link", { name: /transaction history/i })).not.toHaveClass("active");
+  });
+
   it("opens transaction and audit detail routes", async () => {
     renderAppAt("/app/transactions/tx-1", Role.User);
     expect(await screen.findByRole("heading", { name: /transaction details/i })).toBeInTheDocument();
