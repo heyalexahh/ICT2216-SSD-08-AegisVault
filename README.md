@@ -34,6 +34,27 @@ Security is built in through secure authentication, bcrypt password hashing, JWT
 - System.Security.Cryptography
 - NSec.Cryptography (Ed25519 signatures for audit log entries)
 
+## Full Stack Local Development (Docker)
+
+This runs the complete stack: frontend, backend, and both PostgreSQL databases. The database schema is applied automatically on first start.
+
+### Prerequisites
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- Node.js v20.19+ or v22.12+ (only needed for frontend-only mode below)
+
+### Running the full stack
+
+```powershell
+docker compose up --build
+```
+
+- App: http://localhost:8080
+- DB GUI (Adminer): http://localhost:8081
+
+On first run, Docker will automatically create all database tables from the SQL schema files in `database/`.
+
+
+
 ## Local Frontend Development
 
 For frontend skeleton review, use the Vite development server instead of Docker/nginx.
