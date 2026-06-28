@@ -36,6 +36,12 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         setUser(loggedInUser);
         window.localStorage.setItem(storageKey, JSON.stringify(loggedInUser));
       },
+      async completeTotpLogin(code: string) {
+        const loggedInUser = await authService.verifyLoginTotp(code);
+        setUser(loggedInUser);
+        window.localStorage.setItem(storageKey, JSON.stringify(loggedInUser));
+        return loggedInUser;
+      },
       logout() {
         setUser(null);
         window.localStorage.removeItem(storageKey);

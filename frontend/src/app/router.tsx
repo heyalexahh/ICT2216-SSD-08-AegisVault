@@ -1,8 +1,10 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AppShell } from "../components/layout/AppShell";
 import { AccountCreatedPage } from "../features/auth/pages/AccountCreatedPage";
 import { LoginPage } from "../features/auth/pages/LoginPage";
+import { LoginTotpPage } from "../features/auth/pages/LoginTotpPage";
 import { TotpSetupPage } from "../features/auth/pages/TotpSetupPage";
+import { WelcomePage } from "../features/auth/pages/WelcomePage";
 import {
   BackupCodeRecoveryPage,
   BackupCodesPageComplete,
@@ -46,8 +48,9 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<PublicRoute />}>
-        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/" element={<WelcomePage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/login/2fa" element={<LoginTotpPage />} />
         <Route path="/register" element={<RegisterAccountPage />} />
         <Route path="/register/2fa" element={<TotpSetupPage />} />
         <Route path="/register/backup-codes" element={<BackupCodesPageComplete />} />

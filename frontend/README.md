@@ -9,24 +9,25 @@ React web dashboard for the ICT2216 AegisVault secure software development proje
 
 ## Commands
 
-From the repository root:
+For teammates who just pulled the code, use the Vite development server for frontend skeleton review:
 
-```powershell
-npm run dev
-```
-
-Directly from the frontend directory:
-
-```powershell
-cd frontend
-npm run dev
-```
-
-Install dependencies inside `frontend/` before starting the app:
+1. Install dependencies:
 
 ```powershell
 cd frontend
 npm ci
+```
+
+2. Enable mock mode:
+
+```powershell
+$env:VITE_USE_MOCK_API="true"
+```
+
+3. Start Vite:
+
+```powershell
+npm run dev
 ```
 
 - Install dependencies: `npm ci`
@@ -71,12 +72,9 @@ The current ASP.NET Core backend exposes only `/api/health`. Auth, admin, audit,
 
 ## Development Preview
 
-When `VITE_USE_MOCK_API=true` and Vite is running in development, the Sign In page shows a clearly labelled `Development Preview` section with role buttons for Standard User, Administrator and Auditor. This is for skeleton review only and does not weaken production route guards.
+When `VITE_USE_MOCK_API=true` and Vite is running in development, the Welcome page shows a clearly labelled `Development Preview` section with role buttons for Standard User, Administrator and Auditor. This is for skeleton review only and does not weaken production route guards.
 
 ## Team Handover
 
 See `docs/route-ownership.md` for the route ownership table, service locations, mock files and future backend endpoint placeholders.
 
-## Screenshot References
-
-The current foundation follows the supplied dark navy dashboard language and specifically implements the `2FA.png` and `Account Created.png` authentication screens. Remaining supplied Administrator, Auditor, Notification, Security Settings, and Standard User screenshots have guarded placeholder routes ready for feature implementation.

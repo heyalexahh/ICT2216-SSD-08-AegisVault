@@ -1,41 +1,28 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Copy } from "lucide-react";
+import { OtpInput } from "../../../components/auth/OtpInput";
 import { authService, type TotpSetup } from "../../../services/authService";
 import { AuthLayout } from "../../../layouts/AuthLayout";
 import { RegistrationProgress } from "../../../components/auth/RegistrationProgress";
 
-const emptyCode = ["", "", "", "", "", ""];
+const createEmptyOtp = () => ["", "", "", "", "", ""];
 
 export function TotpSetupPage() {
   const [setup, setSetup] = useState<TotpSetup | null>(null);
-  const [code, setCode] = useState(emptyCode);
+  const [code, setCode] = useState(createEmptyOtp);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [isSubmitting, setSubmitting] = useState(false);
-  const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
   const navigate = useNavigate();
 
   useEffect(() => {
-    void authService.getTotpSetup().then(setSetup);
+    void authService.getTotpSetup().then(setSetup).catch(() => {
+      setError("Two-factor setup is unavailable right now. Try again in a moment.");
+    });
   }, []);
 
   const codeValue = code.join("");
-
-  function setDigit(index: number, value: string) {
-    const digit = value.replace(/\D/g, "").slice(-1);
-    setCode((current) => current.map((item, itemIndex) => (itemIndex === index ? digit : item)));
-    setError(null);
-    if (digit && index < 5) {
-      inputsRef.current[index + 1]?.focus();
-    }
-  }
-
-  function handlePaste(value: string) {
-    const digits = value.replace(/\D/g, "").slice(0, 6).split("");
-    if (digits.length === 0) return;
-    // eslint-disable-next-line security/detect-object-injection -- index is bounded by the six rendered TOTP fields.
-    setCode(emptyCode.map((_, index) => digits[index] ?? ""));
-    inputsRef.current[Math.min(digits.length, 6) - 1]?.focus();
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,7 +35,7 @@ export function TotpSetupPage() {
     setError(null);
     try {
       await authService.verifyRegistrationTotp(codeValue);
-      setCode(emptyCode);
+      setCode(createEmptyOtp());
       navigate("/register/backup-codes");
     } catch {
       setError("Unable to verify this code. Check your authenticator app and try again.");
@@ -57,8 +44,14 @@ export function TotpSetupPage() {
     }
   }
 
+  async function copySetupKey() {
+    if (!setup?.manualKey) return;
+    await navigator.clipboard?.writeText(setup.manualKey);
+    setCopied(true);
+  }
+
   return (
-    <AuthLayout>
+    <AuthLayout title="Create Account" backTo="/register">
       <RegistrationProgress currentStep={2} />
       <h1>Set up two-factor authentication</h1>
       <p className="muted">Your account won't be activated until 2FA is configured</p>
@@ -76,33 +69,15 @@ export function TotpSetupPage() {
           )}
           <span className="muted">Or enter this setup key manually:</span>
           <span className="manual-key">{setup?.manualKey ?? "Loading..."}</span>
+          <button className="secondary-button inline-button" type="button" onClick={() => void copySetupKey()} disabled={!setup?.manualKey}>
+            <Copy size={16} /> Copy setup key
+          </button>
+          {copied && <span className="status-note" role="status">Setup key copied.</span>}
         </div>
 
         <label className="field">
           Verification code from your authenticator app
-          <div className="totp-inputs" onPaste={(event) => handlePaste(event.clipboardData.getData("text"))}>
-            {code.map((digit, index) => (
-              <input
-                key={index}
-                ref={(node) => {
-                  // eslint-disable-next-line security/detect-object-injection -- ref index comes from rendering the fixed six TOTP inputs.
-                  inputsRef.current[index] = node;
-                }}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                aria-label={`Digit ${index + 1}`}
-                value={digit}
-                maxLength={1}
-                onChange={(event) => setDigit(index, event.target.value)}
-                onKeyDown={(event) => {
-                  // eslint-disable-next-line security/detect-object-injection -- index comes from rendering the fixed six TOTP inputs.
-                  if (event.key === "Backspace" && !code[index] && index > 0) {
-                    inputsRef.current[index - 1]?.focus();
-                  }
-                }}
-              />
-            ))}
-          </div>
+          <OtpInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={isSubmitting} />
         </label>
 
         {error && (
@@ -114,6 +89,7 @@ export function TotpSetupPage() {
         <button className="primary-button" type="submit" disabled={isSubmitting}>
           {isSubmitting ? "Verifying..." : "Verify & Continue"}
         </button>
+        <p className="auth-switch"><Link to="/register">Back to account details</Link></p>
       </form>
     </AuthLayout>
   );

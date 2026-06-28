@@ -36,24 +36,25 @@ Security is built in through secure authentication, bcrypt password hashing, JWT
 
 ## Local Frontend Development
 
-Install frontend dependencies inside `frontend/`:
+For frontend skeleton review, use the Vite development server instead of Docker/nginx.
+
+1. Install frontend dependencies:
 
 ```powershell
 cd frontend
 npm ci
 ```
 
-After dependencies are installed, start the React Vite dev server from the repository root:
+2. Enable frontend mock mode:
+
+```powershell
+$env:VITE_USE_MOCK_API="true"
+```
+
+3. Start Vite and open the local URL:
 
 ```powershell
 npm run dev
 ```
 
-You can also run it directly from the frontend directory:
-
-```powershell
-cd frontend
-npm run dev
-```
-
-The local frontend URL is `http://localhost:5173/` unless Vite selects another port.
+Vite serves the frontend at `http://localhost:5173/` unless it selects another port. The Development Preview buttons for Standard User, Administrator and Auditor only appear on the Vite development server with mock mode enabled.
