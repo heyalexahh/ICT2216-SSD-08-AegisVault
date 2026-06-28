@@ -1,9 +1,18 @@
+using AegisVault.Api.Data.UnitOfWork;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddDbContext<AuditDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("AuditDb")));
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("AppDb")));
+
 var app = builder.Build();
 
-// Open a connection and run SELECT 1 — proves the DB is reachable.
+// Open a connection and run SELECT 1  Eproves the DB is reachable.
 async Task<bool> CanConnect(string? connStr)
 {
     if (string.IsNullOrWhiteSpace(connStr)) return false;
