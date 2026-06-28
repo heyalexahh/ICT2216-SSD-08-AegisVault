@@ -9,11 +9,33 @@ React web dashboard for the ICT2216 AegisVault secure software development proje
 
 ## Commands
 
-- Install: `npm install`
+From the repository root:
+
+```powershell
+npm run dev
+```
+
+Directly from the frontend directory:
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Install dependencies inside `frontend/` before starting the app:
+
+```powershell
+cd frontend
+npm ci
+```
+
+- Install dependencies: `npm ci`
 - Development: `npm run dev`
 - Build: `npm run build`
 - Lint: `npm run lint`
 - Tests: `npm test`
+
+Vite serves the frontend at `http://localhost:5173/` unless another port is selected.
 
 ## Environment
 

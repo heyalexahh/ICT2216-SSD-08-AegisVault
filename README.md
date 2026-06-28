@@ -33,3 +33,27 @@ Security is built in through secure authentication, bcrypt password hashing, JWT
 - JWT
 - System.Security.Cryptography
 - NSec.Cryptography (Ed25519 signatures for audit log entries)
+
+## Local Frontend Development
+
+Install frontend dependencies inside `frontend/`:
+
+```powershell
+cd frontend
+npm ci
+```
+
+After dependencies are installed, start the React Vite dev server from the repository root:
+
+```powershell
+npm run dev
+```
+
+You can also run it directly from the frontend directory:
+
+```powershell
+cd frontend
+npm run dev
+```
+
+The local frontend URL is `http://localhost:5173/` unless Vite selects another port.
