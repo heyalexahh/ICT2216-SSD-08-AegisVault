@@ -1,5 +1,6 @@
 import { AccountStatus, type AdminActionRecord, type AdminUser, type RiskConfiguration, Role } from "../types/domain";
 import { mockAdminActions, mockAdminUsers, mockRiskConfiguration, secureDefaultRiskConfiguration } from "../mocks/adminFixtures";
+import { apiRequest } from "./apiClient";
 
 export interface AdminUserQuery {
   search?: string;
@@ -58,6 +59,86 @@ function delay<T>(value: T, ms = 80): Promise<T> {
 let users = structuredClone(mockAdminUsers);
 let actions = structuredClone(mockAdminActions);
 let riskConfiguration = structuredClone(mockRiskConfiguration);
+
+const devAdminUserId = "22222222-2222-2222-2222-222222222222";
+
+const riskParameterCodes = {
+  highValue: "HIGH_VALUE_TRANSACTION_THRESHOLD",
+  repeatedCount: "REPEATED_TRANSACTION_COUNT",
+  timeWindow: "REPEATED_ACTIVITY_WINDOW_HOURS",
+  mediumRisk: "MEDIUM_RISK_THRESHOLD",
+  highRisk: "HIGH_RISK_THRESHOLD",
+} as const;
+
+interface RiskParameterResponse {
+  parameterCode: string;
+  defaultValue?: string | null;
+  minValue?: string | null;
+  maxValue?: string | null;
+  updatedAt: string;
+}
+
+interface UpdateSystemRiskParameterRequest {
+  parameterCode: string;
+  defaultValue: string;
+  minValue?: string | null;
+  maxValue?: string | null;
+}
+
+function readRiskNumber(parameters: RiskParameterResponse[], parameterCode: string, key: "defaultValue" | "minValue" | "maxValue", fallback: number) {
+  const value = Number(parameters.find((parameter) => parameter.parameterCode === parameterCode)?.[key] ?? fallback);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function mapRiskConfiguration(parameters: RiskParameterResponse[]): RiskConfiguration {
+  const latest = parameters.map((parameter) => parameter.updatedAt).sort().at(-1) ?? new Date().toISOString();
+
+  return {
+    highValueThreshold: readRiskNumber(parameters, riskParameterCodes.highValue, "defaultValue", secureDefaultRiskConfiguration.highValueThreshold),
+    repeatedTransactionCount: readRiskNumber(parameters, riskParameterCodes.repeatedCount, "defaultValue", secureDefaultRiskConfiguration.repeatedTransactionCount),
+    repeatedActivityWindowHours: readRiskNumber(parameters, riskParameterCodes.timeWindow, "defaultValue", secureDefaultRiskConfiguration.repeatedActivityWindowHours),
+    mediumRiskThreshold: readRiskNumber(parameters, riskParameterCodes.mediumRisk, "defaultValue", secureDefaultRiskConfiguration.mediumRiskThreshold),
+    highRiskThreshold: readRiskNumber(parameters, riskParameterCodes.highRisk, "defaultValue", secureDefaultRiskConfiguration.highRiskThreshold),
+    minimumUserThreshold: readRiskNumber(parameters, riskParameterCodes.highValue, "minValue", secureDefaultRiskConfiguration.minimumUserThreshold),
+    maximumUserThreshold: readRiskNumber(parameters, riskParameterCodes.highValue, "maxValue", secureDefaultRiskConfiguration.maximumUserThreshold),
+    minimumRepeatedTransactionCount: readRiskNumber(parameters, riskParameterCodes.repeatedCount, "minValue", secureDefaultRiskConfiguration.minimumRepeatedTransactionCount),
+    maximumRepeatedTransactionCount: readRiskNumber(parameters, riskParameterCodes.repeatedCount, "maxValue", secureDefaultRiskConfiguration.maximumRepeatedTransactionCount),
+    minimumTimeWindowHours: readRiskNumber(parameters, riskParameterCodes.timeWindow, "minValue", secureDefaultRiskConfiguration.minimumTimeWindowHours),
+    maximumTimeWindowHours: readRiskNumber(parameters, riskParameterCodes.timeWindow, "maxValue", secureDefaultRiskConfiguration.maximumTimeWindowHours),
+    lastUpdated: latest,
+  };
+}
+
+function buildRiskParameterUpdates(config: RiskConfiguration): UpdateSystemRiskParameterRequest[] {
+  return [
+    {
+      parameterCode: riskParameterCodes.highValue,
+      defaultValue: String(config.highValueThreshold),
+      minValue: String(config.minimumUserThreshold),
+      maxValue: String(config.maximumUserThreshold),
+    },
+    {
+      parameterCode: riskParameterCodes.repeatedCount,
+      defaultValue: String(config.repeatedTransactionCount),
+      minValue: String(config.minimumRepeatedTransactionCount),
+      maxValue: String(config.maximumRepeatedTransactionCount),
+    },
+    {
+      parameterCode: riskParameterCodes.timeWindow,
+      defaultValue: String(config.repeatedActivityWindowHours),
+      minValue: String(config.minimumTimeWindowHours),
+      maxValue: String(config.maximumTimeWindowHours),
+    },
+    {
+      parameterCode: riskParameterCodes.mediumRisk,
+      defaultValue: String(config.mediumRiskThreshold),
+    },
+    {
+      parameterCode: riskParameterCodes.highRisk,
+      defaultValue: String(config.highRiskThreshold),
+    },
+  ];
+}
 
 function findUser(userId: string) {
   const user = users.find((item) => item.id === userId);
@@ -175,26 +256,28 @@ export const adminService = {
   },
 
   async getRiskConfiguration(): Promise<RiskConfiguration> {
-    return delay(riskConfiguration);
+    const parameters = await apiRequest<RiskParameterResponse[]>("/api/risk/system-parameters");
+    return mapRiskConfiguration(parameters);
   },
 
   async restoreSecureDefaults(): Promise<RiskConfiguration> {
-    return delay(secureDefaultRiskConfiguration);
+    return structuredClone(secureDefaultRiskConfiguration);
   },
 
   async previewRiskConfiguration(next: RiskConfiguration): Promise<RiskPreview> {
+    const current = await this.getRiskConfiguration();
     const candidates = [
-      ["High-Value Transaction Threshold", riskConfiguration.highValueThreshold, next.highValueThreshold, "Changes future risk evaluations."],
-      ["Repeated Transaction Count", riskConfiguration.repeatedTransactionCount, next.repeatedTransactionCount, "Changes future risk evaluations."],
-      ["Repeated Activity Time Window", riskConfiguration.repeatedActivityWindowHours, next.repeatedActivityWindowHours, "Changes future risk evaluations."],
-      ["Medium-Risk Threshold", riskConfiguration.mediumRiskThreshold, next.mediumRiskThreshold, "Changes future risk evaluations."],
-      ["High-Risk Threshold", riskConfiguration.highRiskThreshold, next.highRiskThreshold, "Changes future risk evaluations."],
-      ["Minimum User Threshold", riskConfiguration.minimumUserThreshold, next.minimumUserThreshold, "May affect saved user thresholds."],
-      ["Maximum User Threshold", riskConfiguration.maximumUserThreshold, next.maximumUserThreshold, "May affect saved user thresholds."],
-      ["Minimum Repeated Transaction Count", riskConfiguration.minimumRepeatedTransactionCount, next.minimumRepeatedTransactionCount, "May affect saved user thresholds."],
-      ["Maximum Repeated Transaction Count", riskConfiguration.maximumRepeatedTransactionCount, next.maximumRepeatedTransactionCount, "May affect saved user thresholds."],
-      ["Minimum Time Window", riskConfiguration.minimumTimeWindowHours, next.minimumTimeWindowHours, "May affect saved user thresholds."],
-      ["Maximum Time Window", riskConfiguration.maximumTimeWindowHours, next.maximumTimeWindowHours, "May affect saved user thresholds."],
+      ["High-Value Transaction Threshold", current.highValueThreshold, next.highValueThreshold, "Changes future risk evaluations."],
+      ["Repeated Transaction Count", current.repeatedTransactionCount, next.repeatedTransactionCount, "Changes future risk evaluations."],
+      ["Repeated Activity Time Window", current.repeatedActivityWindowHours, next.repeatedActivityWindowHours, "Changes future risk evaluations."],
+      ["Medium-Risk Threshold", current.mediumRiskThreshold, next.mediumRiskThreshold, "Changes future risk evaluations."],
+      ["High-Risk Threshold", current.highRiskThreshold, next.highRiskThreshold, "Changes future risk evaluations."],
+      ["Minimum User Threshold", current.minimumUserThreshold, next.minimumUserThreshold, "May affect saved user thresholds."],
+      ["Maximum User Threshold", current.maximumUserThreshold, next.maximumUserThreshold, "May affect saved user thresholds."],
+      ["Minimum Repeated Transaction Count", current.minimumRepeatedTransactionCount, next.minimumRepeatedTransactionCount, "May affect saved user thresholds."],
+      ["Maximum Repeated Transaction Count", current.maximumRepeatedTransactionCount, next.maximumRepeatedTransactionCount, "May affect saved user thresholds."],
+      ["Minimum Time Window", current.minimumTimeWindowHours, next.minimumTimeWindowHours, "May affect saved user thresholds."],
+      ["Maximum Time Window", current.maximumTimeWindowHours, next.maximumTimeWindowHours, "May affect saved user thresholds."],
     ] as const;
     const changes = candidates
       .filter(([, previousValue, newValue]) => previousValue !== newValue)
@@ -204,14 +287,17 @@ export const adminService = {
         newValue: String(newValue),
         impact,
       }));
-    return delay({ changes, warnings: [], affectedUserConfigurations: changes.length > 0 ? 12 : 0 });
+    return { changes, warnings: [], affectedUserConfigurations: changes.length > 0 ? 12 : 0 };
   },
 
   async updateRiskConfiguration(next: RiskConfiguration, request: AdminActionRequest): Promise<RiskConfiguration> {
     if (!request.reason.trim()) throw new Error("Reason is required.");
-    riskConfiguration = { ...next, lastUpdated: "2026-06-27 16:30" };
+    const parameters = await apiRequest<RiskParameterResponse[], UpdateSystemRiskParameterRequest[]>(`/api/risk/system-parameters?adminUserId=${devAdminUserId}`, {
+      method: "PUT",
+      body: buildRiskParameterUpdates(next),
+    });
     addAction("Risk Config Updated", users[0]);
-    return delay(riskConfiguration);
+    return mapRiskConfiguration(parameters);
   },
 
   async getAdministratorActionHistory(): Promise<AdminActionRecord[]> {

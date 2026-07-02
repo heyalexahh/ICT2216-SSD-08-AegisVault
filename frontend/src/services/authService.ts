@@ -27,21 +27,21 @@ export const passwordRules = [
 
 const mockUsers: Record<Role, CurrentUser> = {
   [Role.User]: {
-    id: "USR-0001",
+    id: "11111111-1111-1111-1111-111111111111",
     displayName: "Standard User",
     email: "user@example.com",
     role: Role.User,
     status: AccountStatus.Active,
   },
   [Role.Administrator]: {
-    id: "ADM-0001",
+    id: "22222222-2222-2222-2222-222222222222",
     displayName: "Admin",
     email: "admin@aegis.example",
     role: Role.Administrator,
     status: AccountStatus.Active,
   },
   [Role.Auditor]: {
-    id: "AUD-0001",
+    id: "33333333-3333-3333-3333-333333333333",
     displayName: "Auditor",
     email: "auditor@aegis.example",
     role: Role.Auditor,
