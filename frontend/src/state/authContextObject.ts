@@ -5,6 +5,7 @@ export interface AuthContextValue {
   user: CurrentUser | null;
   isAuthenticated: boolean;
   role: Role | null;
+  beginPasswordLogin: (email: string, password: string) => Promise<{ totpRequired: boolean; mustCompleteSetup: boolean; user: CurrentUser | null }>;
   completeTotpLogin: (code: string) => Promise<CurrentUser>;
   logout: () => Promise<void>;
 }

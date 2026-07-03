@@ -45,20 +45,45 @@ namespace AegisVault.Api.Controllers
         [HttpPost("register")]
         public async Task<IActionResult> Register([FromBody] RegisterRequest request)
         {
+            if (!IsValidEmail(request.Email))
+            {
+                return BadRequest(new { Error = "Enter a valid email address." });
+            }
             try
             {
                 var user = await _accountControl.CreateUserAccountAsync(request.Email, request.DisplayName, request.Password);
                 return Ok(new { UserId = user.UserId, Message = "Registration successful." });
             }
-            catch (InvalidOperationException ex)
+            catch (InvalidOperationException)
             {
-                return BadRequest(new { Error = ex.Message });
+                // Distinguish between "email is already fully registered" and "email started
+                // registering but never completed TOTP setup" — the second case is a common UX
+                // dead-end where users don't realise they can just sign in to finish setup.
+                var existing = await _accountControl.GetUserProfileAsync(request.Email);
+                if (existing is not null)
+                {
+                    var credentials = await _credentialMapper.FindCredentialByUserIdAsync(existing.UserId);
+                    if (credentials is not null && !credentials.TotpEnabled)
+                    {
+                        return BadRequest(new
+                        {
+                            Error = "An account with this email exists but two-factor setup wasn't completed. Sign in with your password to finish setting up two-factor authentication.",
+                        });
+                    }
+                }
+                return BadRequest(new { Error = "An account with this email already exists." });
             }
         }
 
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginRequest request)
         {
+            if (!IsValidEmail(request.Email))
+            {
+                // Same generic wording as a wrong-credentials response so an invalid-format
+                // probe doesn't reveal that the endpoint even bothered to check.
+                return Unauthorized(new { Error = "Invalid email or password." });
+            }
             var result = await _authControl.AuthenticateAsync(
                 request.Email,
                 request.Password,
@@ -93,8 +118,11 @@ namespace AegisVault.Api.Controllers
                 return Ok(new { totpRequired = true });
             }
 
-            // No TOTP configured yet (registration auto-login flow) — issue the full session
-            // so the user can reach /totp-setup. Setup will flip TotpEnabled after verification.
+            // No TOTP configured yet — could be registration auto-login, or a user who bailed
+            // mid-setup and is trying to sign in again. Issue a full session so they can reach
+            // /totp-setup, but tell the client to route them to setup instead of the dashboard.
+            // AuthenticationControl.VerifyTotpAsync flips TotpEnabled=true on first success, at
+            // which point future logins go through the pending-cookie path above.
             var sessionToken = await _sessionControl.CreateUserSessionAsync(
                 user.UserId,
                 user.Role,
@@ -106,6 +134,7 @@ namespace AegisVault.Api.Controllers
             return Ok(new
             {
                 totpRequired = false,
+                mustCompleteSetup = true,
                 user = new
                 {
                     id = user.UserId,
@@ -120,14 +149,21 @@ namespace AegisVault.Api.Controllers
         [HttpPost("forgot-password")]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
         {
-            await _recoveryControl.InitiatePasswordResetAsync(request.Email);
-            // Always the same response — do not leak account existence.
+            if (IsValidEmail(request.Email))
+            {
+                await _recoveryControl.InitiatePasswordResetAsync(request.Email);
+            }
+            // Always the same response — do not leak account existence or format validity.
             return Ok(new { Message = "If your account exists, a recovery code has been sent to your email." });
         }
 
         [HttpPost("verify-reset-code")]
         public async Task<IActionResult> VerifyResetCode([FromBody] VerifyResetCodeRequest request)
         {
+            if (!IsValidEmail(request.Email))
+            {
+                return BadRequest(new { Error = "Invalid or expired recovery code." });
+            }
             var valid = await _recoveryControl.VerifyResetCodeAsync(request.Email, request.Code);
             if (!valid)
             {
@@ -139,6 +175,10 @@ namespace AegisVault.Api.Controllers
         [HttpPost("reset-password")]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
         {
+            if (!IsValidEmail(request.Email))
+            {
+                return BadRequest(new { Error = "Invalid or expired recovery code." });
+            }
             var success = await _recoveryControl.ResetPasswordAsync(request.Email, request.Code, request.NewPassword);
             if (!success)
             {
@@ -296,6 +336,20 @@ namespace AegisVault.Api.Controllers
         // -----------------------------------------
         // Private Helpers
         // -----------------------------------------
+
+        // Mirrors the frontend's email regex — accepts anything that has a non-whitespace
+        // local part, an @, a non-whitespace domain, a dot, and a non-whitespace TLD.
+        // Not RFC-perfect; the goal is to reject obviously-bad input and let SMTP validate
+        // the rest at delivery time.
+        private static bool IsValidEmail(string? email)
+        {
+            if (string.IsNullOrWhiteSpace(email)) return false;
+            return System.Text.RegularExpressions.Regex.IsMatch(
+                email,
+                @"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                TimeSpan.FromMilliseconds(200));
+        }
 
         private void SetSessionCookie(string token)
         {

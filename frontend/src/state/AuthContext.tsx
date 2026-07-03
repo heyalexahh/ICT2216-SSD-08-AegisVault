@@ -31,6 +31,16 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       user,
       isAuthenticated: user !== null,
       role: user?.role ?? null,
+      async beginPasswordLogin(email: string, password: string) {
+        const result = await authService.beginPasswordLogin({ email, password });
+        // If TOTP isn't required (fresh account, no TOTP yet), the backend already issued a full
+        // session cookie, so we mark the user as authenticated locally right away.
+        if (!result.totpRequired && result.user) {
+          setUser(result.user);
+          window.localStorage.setItem(storageKey, JSON.stringify(result.user));
+        }
+        return result;
+      },
       async completeTotpLogin(code: string) {
         const loggedInUser = await authService.verifyLoginTotp(code);
         setUser(loggedInUser);

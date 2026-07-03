@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Shield } from "lucide-react";
-import { authService } from "../../../services/authService";
+import { ApiError } from "../../../services/apiClient";
+import { useAuth } from "../../../state/useAuth";
+import { Role } from "../../../types/domain";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const { beginPasswordLogin } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -14,12 +17,35 @@ export function LoginPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (!password) {
+      setError("Enter your password.");
+      return;
+    }
     setSubmitting(true);
     try {
-      await authService.beginPasswordLogin({ email, password });
-      navigate("/login/2fa");
-    } catch {
-      setError("Unable to sign in with the provided credentials.");
+      const result = await beginPasswordLogin(email, password);
+      if (result.totpRequired) {
+        navigate("/login/2fa");
+      } else if (result.mustCompleteSetup && result.user) {
+        // TOTP was never enrolled (registration bailed after the account was created).
+        // Pin the user to the setup page — the dashboard shouldn't be reachable until 2FA is on.
+        navigate("/register/2fa", { replace: true });
+      } else if (result.user) {
+        const destination =
+          result.user.role === Role.Administrator ? "/admin/dashboard"
+          : result.user.role === Role.Auditor ? "/audit/overview"
+          : "/app/dashboard";
+        navigate(destination, { replace: true });
+      }
+    } catch (err) {
+      // Backend already returns spec-appropriate wording (generic for wrong credentials,
+      // specific for lockout / rate limit) — surface it instead of a fixed string.
+      const message = err instanceof ApiError ? err.message : "Unable to sign in with the provided credentials.";
+      setError(message);
     } finally {
       setSubmitting(false);
     }
