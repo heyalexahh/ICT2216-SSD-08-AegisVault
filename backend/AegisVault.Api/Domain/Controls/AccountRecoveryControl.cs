@@ -5,6 +5,11 @@ using System.Threading.Tasks;
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Entities.App;
 using BCrypt.Net;
+using MailKit.Net.Smtp;
+using MailKit.Security;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using MimeKit;
 
 namespace AegisVault.Api.Services.App
 {
@@ -13,35 +18,30 @@ namespace AegisVault.Api.Services.App
         private readonly IAccountRecoveryMapper _recoveryMapper;
         private readonly IUserAccountMapper _userAccountMapper;
         private readonly IUserCredentialMapper _credentialMapper;
-        // private readonly IEmailService _emailService; // Placeholder
-        // private readonly IAuditLog _auditLog; // To be injected later
+        private readonly IConfiguration _configuration;
+        private readonly ILogger<AccountRecoveryControl> _logger;
 
         public AccountRecoveryControl(
             IAccountRecoveryMapper recoveryMapper,
             IUserAccountMapper userAccountMapper,
-            IUserCredentialMapper credentialMapper
-            // IEmailService emailService /*, IAuditLog auditLog */
-            )
+            IUserCredentialMapper credentialMapper,
+            IConfiguration configuration,
+            ILogger<AccountRecoveryControl> logger)
         {
             _recoveryMapper = recoveryMapper;
             _userAccountMapper = userAccountMapper;
             _credentialMapper = credentialMapper;
-            // _emailService = emailService;
-            // _auditLog = auditLog;
+            _configuration = configuration;
+            _logger = logger;
         }
 
-        // 1. Initiate a password reset
-        public async Task<string> InitiatePasswordResetAsync(string email)
+        // 1. Initiate a password reset. Does not reveal whether the account exists.
+        public async Task InitiatePasswordResetAsync(string email)
         {
             var user = await _userAccountMapper.FindByUsernameAsync(email);
-            if (user == null)
-            {
-                // Security best practice: Do NOT reveal if the user exists.
-                return "If your account exists, a recovery code has been sent to your email.";
-            }
+            if (user == null) return;
 
-            // Generate a 6-digit secure numeric/alpha code
-            string rawCode = GenerateSecureToken(6);
+            string rawCode = GenerateNumericCode(6);
             string codeHash = HashToken(rawCode);
 
             var recoveryCode = new RecoveryCode
@@ -56,30 +56,27 @@ namespace AegisVault.Api.Services.App
             };
 
             await _recoveryMapper.InsertRecoveryCodeAsync(recoveryCode);
-            
-            // 👇 HERE IS YOUR EMAIL PLACEHOLDER. You will implement the actual EmailService later.
-            // await _emailService.SendPasswordResetCodeAsync(email, rawCode);
-            
-            // await _auditLog.LogPasswordResetRequestedAsync(user.UserId, email);
 
-            // Return rawCode for API testing purposes. In production, you can remove this.
-            return rawCode; 
+            await SendPasswordResetEmailAsync(email, rawCode);
         }
 
-        // 2. Verify a reset code
-        public async Task<bool> VerifyResetCodeAsync(string code)
+        // 2. Verify a reset code belongs to the given email and is still valid. Does not consume.
+        public async Task<bool> VerifyResetCodeAsync(string email, string code)
         {
+            var user = await _userAccountMapper.FindByUsernameAsync(email);
+            if (user == null) return false;
+
             string codeHash = HashToken(code);
             var record = await _recoveryMapper.FindRecoveryCodeAsync(codeHash);
 
-            if (record == null) return false;
-            if (record.ExpiresAt < DateTimeOffset.UtcNow) return false; // Expired
-            if (record.ConsumedAt != null) return false; // Already used
+            if (record == null || record.UserId != user.UserId) return false;
+            if (record.ExpiresAt < DateTimeOffset.UtcNow) return false;
+            if (record.ConsumedAt != null) return false;
 
             return true;
         }
 
-        // 3. Reset the password directly without the old password
+        // 3. Reset the password directly without the old password.
         public async Task<bool> ResetPasswordAsync(string email, string code, string newPassword)
         {
             var user = await _userAccountMapper.FindByUsernameAsync(email);
@@ -92,30 +89,80 @@ namespace AegisVault.Api.Services.App
             if (record.ExpiresAt < DateTimeOffset.UtcNow) return false;
             if (record.ConsumedAt != null) return false;
 
-            // 4. Directly update the password using UserCredentialMapper
             string newPasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
             await _credentialMapper.UpdatePasswordHashAsync(user.UserId, newPasswordHash);
-
-            // 5. Consume the code so it cannot be reused
             await _recoveryMapper.UpdateRecoveryCodeStatusAsync(record.RecoveryCodeId, true);
-            
-            // await _auditLog.LogPasswordResetCompletedAsync(user.UserId);
             return true;
         }
 
-        // Helper: Generates a secure token
-        private static string GenerateSecureToken(int length = 32)
+        // Sends the reset code via SMTP (AWS SES SMTP or any RFC-compliant SMTP host).
+        // Falls back to a server-side log warning when Email:Host is empty — useful for local dev
+        // without touching a real SMTP provider.
+        private async Task SendPasswordResetEmailAsync(string toEmail, string code)
         {
-            var randomBytes = new byte[length];
-            using var rng = RandomNumberGenerator.Create();
-            rng.GetBytes(randomBytes);
-            return Convert.ToBase64String(randomBytes)
-                .Replace("+", "-")
-                .Replace("/", "_")
-                .Replace("=", "")[..length];
+            var host = _configuration["Email:Host"];
+            var fromAddress = _configuration["Email:FromAddress"];
+
+            if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(fromAddress))
+            {
+                _logger.LogWarning(
+                    "SMTP not configured; would have sent password reset code {Code} to {Email}. " +
+                    "Set Email:Host and Email:FromAddress to enable delivery.",
+                    code, toEmail);
+                return;
+            }
+
+            var port = int.TryParse(_configuration["Email:Port"], out var p) ? p : 587;
+            var username = _configuration["Email:Username"] ?? "";
+            var password = _configuration["Email:Password"] ?? "";
+            var fromName = _configuration["Email:FromName"] ?? "AegisVault";
+
+            var msg = new MimeMessage();
+            msg.From.Add(new MailboxAddress(fromName, fromAddress));
+            msg.To.Add(MailboxAddress.Parse(toEmail));
+            msg.Subject = "AegisVault password reset code";
+            msg.Body = new TextPart("plain")
+            {
+                Text =
+                    "Someone requested a password reset for your AegisVault account.\n\n" +
+                    $"Your recovery code is: {code}\n\n" +
+                    "This code expires in 15 minutes and can only be used once. " +
+                    "If you didn't request this reset, you can safely ignore this email."
+            };
+
+            try
+            {
+                using var client = new SmtpClient();
+                await client.ConnectAsync(host, port, SecureSocketOptions.StartTls);
+                if (!string.IsNullOrEmpty(username))
+                {
+                    await client.AuthenticateAsync(username, password);
+                }
+                await client.SendAsync(msg);
+                await client.DisconnectAsync(true);
+            }
+            catch (Exception ex)
+            {
+                // Deliberately swallow — the caller must not learn whether delivery succeeded,
+                // otherwise it becomes a channel for user enumeration or SMTP-status probing.
+                _logger.LogError(ex, "Failed to send password reset email to {Email}", toEmail);
+            }
         }
 
-        // Helper: Hash token
+        // Cryptographically-random 6-digit numeric code. Kept numeric because that's what the
+        // OtpInput component on the frontend expects and it's easier to type from an email.
+        private static string GenerateNumericCode(int length)
+        {
+            Span<byte> buffer = stackalloc byte[length];
+            RandomNumberGenerator.Fill(buffer);
+            var chars = new char[length];
+            for (int i = 0; i < length; i++)
+            {
+                chars[i] = (char)('0' + (buffer[i] % 10));
+            }
+            return new string(chars);
+        }
+
         private static string HashToken(string token)
         {
             using var sha256 = SHA256.Create();

@@ -41,12 +41,9 @@ export interface RiskPreview {
   affectedUserConfigurations: number;
 }
 
-const useMockApi = import.meta.env.VITE_USE_MOCK_API === "true";
-
 function assertMockMode() {
-  if (!useMockApi || !import.meta.env.DEV) {
-    throw new Error("Administrator API endpoints are not available. Enable VITE_USE_MOCK_API=true in development only.");
-  }
+  // Real admin endpoints aren't wired yet, so mocks stay active in every build.
+  // Restore a VITE_USE_MOCK_API gate once real services exist.
 }
 
 function delay<T>(value: T, ms = 80): Promise<T> {

@@ -5,9 +5,8 @@ export interface AuthContextValue {
   user: CurrentUser | null;
   isAuthenticated: boolean;
   role: Role | null;
-  loginAs: (role: Role) => Promise<void>;
   completeTotpLogin: (code: string) => Promise<CurrentUser>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextValue | undefined>(undefined);

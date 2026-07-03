@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { authService } from "../services/authService";
-import { type CurrentUser, Role } from "../types/domain";
+import { type CurrentUser } from "../types/domain";
 import { AuthContext, type AuthContextValue } from "./authContextObject";
-const storageKey = "aegisvault.mockUser";
+const storageKey = "aegisvault.currentUser";
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -31,18 +31,14 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       user,
       isAuthenticated: user !== null,
       role: user?.role ?? null,
-      async loginAs(role: Role) {
-        const loggedInUser = await authService.loginAs(role);
-        setUser(loggedInUser);
-        window.localStorage.setItem(storageKey, JSON.stringify(loggedInUser));
-      },
       async completeTotpLogin(code: string) {
         const loggedInUser = await authService.verifyLoginTotp(code);
         setUser(loggedInUser);
         window.localStorage.setItem(storageKey, JSON.stringify(loggedInUser));
         return loggedInUser;
       },
-      logout() {
+      async logout() {
+        await authService.logout();
         setUser(null);
         window.localStorage.removeItem(storageKey);
       },

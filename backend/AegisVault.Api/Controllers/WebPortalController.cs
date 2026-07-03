@@ -1,9 +1,11 @@
 using System;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Services.App;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AegisVault.Api.Controllers
@@ -12,25 +14,23 @@ namespace AegisVault.Api.Controllers
     [Route("api/[controller]")]
     public class WebPortalController : ControllerBase
     {
+        private const string SessionCookieName = "aegis_session";
+
         private readonly AuthenticationControl _authControl;
         private readonly UserSessionControl _sessionControl;
         private readonly UserAccountControl _accountControl;
         private readonly AccountRecoveryControl _recoveryControl;
-        // private readonly EmailService _emailService; // Concrete email service
 
         public WebPortalController(
             AuthenticationControl authControl,
             UserSessionControl sessionControl,
             UserAccountControl accountControl,
-            AccountRecoveryControl recoveryControl
-            // EmailService emailService
-            )
+            AccountRecoveryControl recoveryControl)
         {
             _authControl = authControl;
             _sessionControl = sessionControl;
             _accountControl = accountControl;
             _recoveryControl = recoveryControl;
-            // _emailService = emailService;
         }
 
         // -----------------------------------------
@@ -54,52 +54,73 @@ namespace AegisVault.Api.Controllers
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginRequest request)
         {
-            // 1. Authenticate the user credentials
-            var result = await _authControl.AuthenticateAsync(request.Email, request.Password, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "0.0.0.0");
-            
+            var result = await _authControl.AuthenticateAsync(
+                request.Email,
+                request.Password,
+                HttpContext.Connection.RemoteIpAddress?.ToString() ?? "0.0.0.0");
+
             if (!result.IsAuthenticated)
             {
                 return Unauthorized(new { Error = result.ErrorMessage });
             }
 
-            // 2. Update the user's last login timestamp
+            var user = await _accountControl.GetUserProfileAsync(request.Email);
+            if (user is null)
+            {
+                return Unauthorized(new { Error = "Invalid email or password." });
+            }
+
             await _accountControl.UpdateLastLoginAsync(request.Email);
 
-            // 3. Create a User Session and return the JWT token
-            // For now, we assume "WEB" client. In a real app, you'd detect this from headers.
             var token = await _sessionControl.CreateUserSessionAsync(
-                result.UserId!.Value, 
-                ClientType.WEB, 
+                user.UserId,
+                user.Role,
+                ClientType.WEB,
                 HttpContext.Connection.RemoteIpAddress,
                 Request.Headers.UserAgent.ToString());
 
-            return Ok(new { AccessToken = token });
+            SetSessionCookie(token);
+
+            return Ok(new
+            {
+                user = new
+                {
+                    id = user.UserId,
+                    email = user.Email,
+                    displayName = user.DisplayName,
+                    role = user.Role,
+                    status = user.AccountStatus,
+                }
+            });
         }
 
         [HttpPost("forgot-password")]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
         {
-            // This returns a string for testing. In real production, this method just returns "OK" 
-            // and the email service runs in the background.
-            var code = await _recoveryControl.InitiatePasswordResetAsync(request.Email);
-            
-            // Because we injected the concrete EmailService, we can use it here.
-            // await _emailService.SendPasswordResetCodeAsync(request.Email, code);
-
+            await _recoveryControl.InitiatePasswordResetAsync(request.Email);
+            // Always the same response — do not leak account existence.
             return Ok(new { Message = "If your account exists, a recovery code has been sent to your email." });
+        }
+
+        [HttpPost("verify-reset-code")]
+        public async Task<IActionResult> VerifyResetCode([FromBody] VerifyResetCodeRequest request)
+        {
+            var valid = await _recoveryControl.VerifyResetCodeAsync(request.Email, request.Code);
+            if (!valid)
+            {
+                return BadRequest(new { Error = "Invalid or expired recovery code." });
+            }
+            return Ok(new { Message = "Recovery code verified." });
         }
 
         [HttpPost("reset-password")]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
         {
-            // Verify the code and reset the password
             var success = await _recoveryControl.ResetPasswordAsync(request.Email, request.Code, request.NewPassword);
-            
             if (!success)
             {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
             }
-
             return Ok(new { Message = "Password has been reset successfully." });
         }
 
@@ -108,12 +129,37 @@ namespace AegisVault.Api.Controllers
         // Protected Endpoints (Requires Authentication)
         // -----------------------------------------
 
+        // TotpSetupPage calls this on mount to render the QR code + manual entry key.
+        // Idempotent: repeat calls during setup return the same secret; refuses once TOTP is enabled.
+        [Authorize]
+        [HttpGet("totp-setup")]
+        public async Task<IActionResult> TotpSetup()
+        {
+            var userId = GetAuthenticatedUserId();
+            if (userId is null) return Unauthorized();
+
+            var user = await _accountControl.GetUserProfileByIdAsync(userId.Value);
+            if (user is null) return Unauthorized();
+
+            try
+            {
+                var secret = await _authControl.EnableTotpAsync(userId.Value);
+                var manualKey = FormatManualKey(secret);
+                var otpauthUri = $"otpauth://totp/AegisVault:{Uri.EscapeDataString(user.Email)}?secret={secret}&issuer=AegisVault";
+                return Ok(new { secret, manualKey, otpauthUri });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { Error = ex.Message });
+            }
+        }
+
         [Authorize]
         [HttpPost("enable-totp")]
         public async Task<IActionResult> EnableTotp()
         {
             var userId = GetAuthenticatedUserId();
-            if (userId == null) return Unauthorized();
+            if (userId is null) return Unauthorized();
 
             var secret = await _authControl.EnableTotpAsync(userId.Value);
             return Ok(new { TotpSecret = secret });
@@ -124,10 +170,14 @@ namespace AegisVault.Api.Controllers
         public async Task<IActionResult> VerifyTotp([FromBody] VerifyTotpRequest request)
         {
             var userId = GetAuthenticatedUserId();
-            if (userId == null) return Unauthorized();
+            if (userId is null) return Unauthorized();
 
             var isValid = await _authControl.VerifyTotpAsync(userId.Value, request.Code);
-            return Ok(new { IsValid = isValid });
+            if (!isValid)
+            {
+                return BadRequest(new { Error = "Invalid verification code." });
+            }
+            return Ok(new { IsValid = true });
         }
 
         [Authorize]
@@ -135,31 +185,26 @@ namespace AegisVault.Api.Controllers
         public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
         {
             var userId = GetAuthenticatedUserId();
-            if (userId == null) return Unauthorized();
+            if (userId is null) return Unauthorized();
 
             var success = await _authControl.ChangePasswordAsync(userId.Value, request.OldPassword, request.NewPassword);
             if (!success)
             {
                 return BadRequest(new { Error = "Old password is incorrect." });
             }
-
             return Ok(new { Message = "Password changed successfully." });
         }
 
         [Authorize]
         [HttpPost("logout")]
-        public async Task<IActionResult> Logout([FromBody] LogoutRequest request)
+        public async Task<IActionResult> Logout()
         {
-            var userId = GetAuthenticatedUserId();
-            if (userId == null) return Unauthorized();
-
-            // We use the UML's Delete(sessionId) method to invalidate the session
-            bool revoked = await _sessionControl.RevokeSessionAsync(request.SessionId);
-            if (!revoked)
+            var jti = User.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
+            if (!string.IsNullOrEmpty(jti))
             {
-                return NotFound(new { Error = "Session not found or already expired." });
+                await _sessionControl.RevokeSessionByJwtIdAsync(jti);
             }
-
+            ClearSessionCookie();
             return Ok(new { Message = "Logged out successfully." });
         }
 
@@ -168,15 +213,46 @@ namespace AegisVault.Api.Controllers
         // Private Helpers
         // -----------------------------------------
 
-        // Helper to extract the UserId from the ASP.NET Core Bearer JWT token
+        private void SetSessionCookie(string token)
+        {
+            Response.Cookies.Append(SessionCookieName, token, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = Request.IsHttps,
+                SameSite = SameSiteMode.Strict,
+                Expires = DateTimeOffset.UtcNow.AddHours(2),
+                Path = "/",
+            });
+        }
+
+        private void ClearSessionCookie()
+        {
+            Response.Cookies.Delete(SessionCookieName, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = Request.IsHttps,
+                SameSite = SameSiteMode.Strict,
+                Path = "/",
+            });
+        }
+
         private Guid? GetAuthenticatedUserId()
         {
-            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (Guid.TryParse(userIdClaim, out var userId))
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+            return Guid.TryParse(userIdClaim, out var userId) ? userId : null;
+        }
+
+        private static string FormatManualKey(string secret)
+        {
+            // Group the base32 secret into 4-char blocks for easier manual entry.
+            var chunks = new System.Text.StringBuilder();
+            for (int i = 0; i < secret.Length; i += 4)
             {
-                return userId;
+                if (i > 0) chunks.Append(' ');
+                chunks.Append(secret.AsSpan(i, Math.Min(4, secret.Length - i)));
             }
-            return null;
+            return chunks.ToString();
         }
     }
 
@@ -186,8 +262,8 @@ namespace AegisVault.Api.Controllers
     public record RegisterRequest(string Email, string DisplayName, string Password);
     public record LoginRequest(string Email, string Password);
     public record ForgotPasswordRequest(string Email);
+    public record VerifyResetCodeRequest(string Email, string Code);
     public record ResetPasswordRequest(string Email, string Code, string NewPassword);
     public record VerifyTotpRequest(string Code);
     public record ChangePasswordRequest(string OldPassword, string NewPassword);
-    public record LogoutRequest(Guid SessionId);
 }
