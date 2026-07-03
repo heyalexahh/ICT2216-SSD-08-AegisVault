@@ -27,13 +27,211 @@ export const userDashboardService = {
   }),
 };
 
+// Under Vitest (MODE === "test") keep returning mock fixtures so the skeleton
+// route tests stay hermetic; on the dev server and in production hit the real API.
+const isTestEnv = import.meta.env.MODE === "test";
+
+interface WalletProfileApi {
+  walletProfileId: string;
+  userId: string;
+  walletLabel: string;
+  walletAddress: string;
+  networkType: string;
+  metadata: string | null;
+  ownershipStatus: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  deactivatedAt: string | null;
+}
+
+interface TrustedRecipientApi {
+  trustedRecipientId: string;
+  userId: string;
+  recipientLabel: string;
+  recipientAddress: string;
+  networkType: string;
+  remarks: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  removedAt: string | null;
+}
+
+export interface NewWalletInput {
+  walletLabel: string;
+  walletAddress: string;
+  network: string;
+  metadata?: string;
+}
+
+export interface EditWalletInput {
+  walletLabel: string;
+  metadata?: string;
+}
+
+export interface VerifyWalletInput {
+  signature: string;
+  recoveredAddress: string;
+  signedMessageHash?: string;
+}
+
+export interface WalletChallenge {
+  challengeId: string;
+  walletProfileId: string;
+  messageToSign: string;
+  expiresAt: string;
+}
+
+export interface WalletVerificationResult {
+  walletProfileId: string;
+  ownershipStatus: string;
+  challengeStatus: string;
+  verifiedAt: string | null;
+}
+
+export interface ImportResult {
+  importBatchId: string;
+  walletProfileId: string;
+  initiatedByUserId: string;
+  providerName: string | null;
+  importStatus: string;
+  importedCount: number;
+  startedAt: string;
+  completedAt: string | null;
+}
+
+export interface NewRecipientInput {
+  recipientLabel: string;
+  recipientAddress: string;
+  network: string;
+  remarks?: string;
+}
+
+export interface EditRecipientInput {
+  recipientLabel: string;
+  remarks?: string;
+}
+
+function maskAddress(address: string): string {
+  return address.length <= 12 ? address : `${address.slice(0, 6)}...${address.slice(-4)}`;
+}
+
+function networkLabel(network: string): string {
+  if (network === "SEPOLIA") return "Ethereum Sepolia";
+  if (network === "HOLESKY") return "Ethereum Holesky";
+  return network;
+}
+
+function verificationLabel(ownershipStatus: string): WalletProfile["verificationStatus"] {
+  return ownershipStatus === "VERIFIED" ? "Verified" : "Unverified";
+}
+
+function formatDate(iso: string): string {
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleDateString();
+}
+
+// wallet_profiles.metadata is a jsonb column, so free-text descriptions are
+// stored as {"note": "..."}. Unwrap it back to plain text for display.
+function walletDescription(metadata: string | null): string | undefined {
+  if (!metadata) return undefined;
+  try {
+    const parsed = JSON.parse(metadata) as { note?: unknown };
+    return typeof parsed.note === "string" ? parsed.note : metadata;
+  } catch {
+    return metadata;
+  }
+}
+
+function toWalletProfile(wallet: WalletProfileApi): WalletProfile {
+  return {
+    id: wallet.walletProfileId,
+    label: wallet.walletLabel,
+    maskedAddress: maskAddress(wallet.walletAddress),
+    network: networkLabel(wallet.networkType),
+    status: wallet.isActive ? "Active" : "Inactive",
+    verificationStatus: verificationLabel(wallet.ownershipStatus),
+    lastActivity: formatDate(wallet.updatedAt),
+    description: walletDescription(wallet.metadata),
+  };
+}
+
+function toTrustedRecipient(recipient: TrustedRecipientApi): TrustedRecipient {
+  return {
+    id: recipient.trustedRecipientId,
+    label: recipient.recipientLabel,
+    maskedAddress: maskAddress(recipient.recipientAddress),
+    network: networkLabel(recipient.networkType),
+    dateAdded: formatDate(recipient.createdAt),
+    remarks: recipient.remarks ?? "",
+  };
+}
+
+// Identity comes from the authenticated user (useAuth().user.id) passed in by
+// the caller — no hardcoded user. Once real auth issues a JWT, the backend can
+// derive the user from the token and the userId argument can be dropped.
 export const walletService = {
-  getWallets: (): Promise<WalletProfile[]> => delay(wallets),
-  getWallet: (walletId: string): Promise<WalletProfile> => delay(wallets.find((wallet) => wallet.id === walletId) ?? wallets[0]),
+  getWallets(userId: string): Promise<WalletProfile[]> {
+    if (isTestEnv) return delay(wallets);
+    return apiRequest<WalletProfileApi[]>(`/api/wallets?userId=${encodeURIComponent(userId)}`).then((rows) => rows.map(toWalletProfile));
+  },
+  getWallet(walletId: string): Promise<WalletProfile> {
+    if (isTestEnv) return delay(wallets.find((wallet) => wallet.id === walletId) ?? wallets[0]);
+    return apiRequest<WalletProfileApi>(`/api/wallets/${walletId}`).then(toWalletProfile);
+  },
+  createWallet(userId: string, input: NewWalletInput): Promise<WalletProfile> {
+    return apiRequest<WalletProfileApi, NewWalletInput & { userId: string }>("/api/wallets", {
+      method: "POST",
+      body: { userId, ...input },
+    }).then(toWalletProfile);
+  },
+  updateWallet(walletId: string, input: EditWalletInput): Promise<WalletProfile> {
+    return apiRequest<WalletProfileApi, EditWalletInput>(`/api/wallets/${walletId}`, {
+      method: "PUT",
+      body: input,
+    }).then(toWalletProfile);
+  },
+  deactivateWallet(walletId: string): Promise<WalletProfile> {
+    return apiRequest<WalletProfileApi>(`/api/wallets/${walletId}/deactivate`, { method: "PATCH" }).then(toWalletProfile);
+  },
+  requestVerificationChallenge(walletId: string): Promise<WalletChallenge> {
+    return apiRequest<WalletChallenge>(`/api/wallets/${walletId}/challenge`, { method: "POST" });
+  },
+  verifyWallet(walletId: string, input: VerifyWalletInput): Promise<WalletVerificationResult> {
+    return apiRequest<WalletVerificationResult, VerifyWalletInput>(`/api/wallets/${walletId}/verify`, {
+      method: "POST",
+      body: input,
+    });
+  },
+  importHistory(walletId: string): Promise<ImportResult> {
+    return apiRequest<ImportResult, { providerName?: string }>(`/api/wallets/${walletId}/import`, {
+      method: "POST",
+      body: { providerName: "Etherscan" },
+    });
+  },
 };
 
 export const recipientService = {
-  getRecipients: (): Promise<TrustedRecipient[]> => delay(recipients),
+  getRecipients(userId: string): Promise<TrustedRecipient[]> {
+    if (isTestEnv) return delay(recipients);
+    return apiRequest<TrustedRecipientApi[]>(`/api/recipients?userId=${encodeURIComponent(userId)}`).then((rows) => rows.map(toTrustedRecipient));
+  },
+  addRecipient(userId: string, input: NewRecipientInput): Promise<TrustedRecipient> {
+    return apiRequest<TrustedRecipientApi, NewRecipientInput & { userId: string }>("/api/recipients", {
+      method: "POST",
+      body: { userId, ...input },
+    }).then(toTrustedRecipient);
+  },
+  updateRecipient(recipientId: string, input: EditRecipientInput): Promise<TrustedRecipient> {
+    return apiRequest<TrustedRecipientApi, EditRecipientInput>(`/api/recipients/${recipientId}`, {
+      method: "PUT",
+      body: input,
+    }).then(toTrustedRecipient);
+  },
+  removeRecipient(recipientId: string): Promise<TrustedRecipient> {
+    return apiRequest<TrustedRecipientApi>(`/api/recipients/${recipientId}`, { method: "DELETE" }).then(toTrustedRecipient);
+  },
 };
 
 export const transactionService = {

@@ -346,6 +346,7 @@ CREATE TABLE users.transaction_records (
 	amount NUMERIC(20, 8) NOT NULL,
 	network_type users.network_type NOT NULL,
 	transaction_hash VARCHAR(255) UNIQUE,
+	recipient_address VARCHAR(255),
 	transaction_timestamp TIMESTAMPTZ,
 	source_type users.transaction_source_type NOT NULL,
 	transaction_status users.transaction_status NOT NULL DEFAULT 'SUBMITTED',
