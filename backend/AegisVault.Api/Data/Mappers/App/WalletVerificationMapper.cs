@@ -20,12 +20,16 @@ public class WalletVerificationMapper : IWalletVerificationMapper
         return Task.CompletedTask;
     }
 
-    public Task<WalletVerificationChallenge?> GetLatestPendingAsync(Guid walletProfileId, CancellationToken cancellationToken)
+    public async Task<WalletVerificationChallenge?> GetLatestPendingAsync(Guid walletProfileId, CancellationToken cancellationToken)
     {
-        return db.WalletVerificationChallenges
-            .Where(challenge => challenge.WalletProfileId == walletProfileId && challenge.Status == ChallengeStatus.PENDING)
+        // Filter the enum status in memory: EF mistranslates enum comparisons in a
+        // SQL WHERE clause into a malformed type cast ("users.challenge_status").
+        var challenges = await db.WalletVerificationChallenges
+            .Where(challenge => challenge.WalletProfileId == walletProfileId)
             .OrderByDescending(challenge => challenge.IssuedAt)
-            .FirstOrDefaultAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
+
+        return challenges.FirstOrDefault(challenge => challenge.Status == ChallengeStatus.PENDING);
     }
 
     public Task SaveChangesAsync(CancellationToken cancellationToken)

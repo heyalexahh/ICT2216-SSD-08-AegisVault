@@ -78,7 +78,7 @@ builder.Services.AddScoped<WalletControl>();
 builder.Services.AddScoped<WalletVerificationControl>();
 builder.Services.AddScoped<TrustedRecipientsControl>();
 builder.Services.AddScoped<BlockExplorerImportControl>();
-
+builder.Services.AddHttpClient();
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {

@@ -2,12 +2,14 @@ using System.Security.Cryptography;
 using System.Text;
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Entities.App;
+using Nethereum.Signer;
 
 namespace AegisVault.Api.Domain.Controls;
 
 public class WalletVerificationControl
 {
     private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(10);
+    private static readonly EthereumMessageSigner MessageSigner = new();
 
     private readonly IWalletVerificationMapper walletVerificationMapper;
     private readonly IWalletProfileMapper walletProfileMapper;
@@ -31,13 +33,16 @@ public class WalletVerificationControl
         }
 
         var now = DateTimeOffset.UtcNow;
-        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        var message = BuildMessage(wallet, nonce);
-        var nonceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(nonce)));
+
+        // The challenge id is a random per-challenge value that is persisted, so the server can
+        // rebuild the exact signed message at verify time and recover the signer from the signature.
+        var challengeId = Guid.NewGuid();
+        var message = BuildMessage(wallet, challengeId);
+        var nonceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(challengeId.ToString())));
 
         var challenge = new WalletVerificationChallenge
         {
-            ChallengeId = Guid.NewGuid(),
+            ChallengeId = challengeId,
             WalletProfileId = wallet.WalletProfileId,
             ChallengeNonceHash = nonceHash,
             Status = ChallengeStatus.PENDING,
@@ -70,20 +75,23 @@ public class WalletVerificationControl
             throw new InvalidOperationException("Verification challenge has expired. Request a new challenge.");
         }
 
-        if (string.IsNullOrWhiteSpace(request.RecoveredAddress) || string.IsNullOrWhiteSpace(request.Signature))
+        if (string.IsNullOrWhiteSpace(request.Signature))
         {
-            throw new InvalidOperationException("A signature and recovered address are required to verify ownership.");
+            throw new InvalidOperationException("A wallet signature is required to verify ownership.");
         }
+
+        // Rebuild the exact message we issued for this challenge and recover the signer from the
+        // signature server-side (secp256k1 ecrecover over the EIP-191 personal_sign hash). The
+        // recovered address is derived here, never trusted from the client.
+        var message = BuildMessage(wallet, challenge.ChallengeId);
+        var recoveredAddress = RecoverSigner(message, request.Signature);
 
         challenge.SignedMessageHash = request.SignedMessageHash;
         challenge.Signature = request.Signature;
-        challenge.RecoveredAddress = request.RecoveredAddress.Trim();
+        challenge.RecoveredAddress = recoveredAddress;
 
-        // NOTE: The recovered address is supplied by the client (MetaMask personal_sign on the
-        // challenge message). Server-side ECDSA recovery (secp256k1 ecrecover) is a follow-up that
-        // requires an additional crypto dependency; for now ownership is confirmed by matching the
-        // client-recovered signer against the registered wallet address.
-        var matches = string.Equals(challenge.RecoveredAddress, wallet.WalletAddress.Trim(), StringComparison.OrdinalIgnoreCase);
+        var matches = recoveredAddress is not null
+            && string.Equals(recoveredAddress, wallet.WalletAddress.Trim(), StringComparison.OrdinalIgnoreCase);
         if (matches)
         {
             challenge.Status = ChallengeStatus.VERIFIED;
@@ -102,9 +110,22 @@ public class WalletVerificationControl
         return new WalletVerificationResponse(wallet.WalletProfileId, wallet.OwnershipStatus, challenge.Status, challenge.VerifiedAt);
     }
 
-    private static string BuildMessage(WalletProfile wallet, string nonce)
+    private static string? RecoverSigner(string message, string signature)
     {
-        return $"AegisVault wallet ownership verification\nWallet: {wallet.WalletProfileId}\nAddress: {wallet.WalletAddress}\nNonce: {nonce}";
+        try
+        {
+            return MessageSigner.EncodeUTF8AndEcRecover(message, signature);
+        }
+        catch
+        {
+            // Malformed signature -> treat as a failed verification rather than a server error.
+            return null;
+        }
+    }
+
+    private static string BuildMessage(WalletProfile wallet, Guid challengeId)
+    {
+        return $"AegisVault wallet ownership verification\nWallet: {wallet.WalletProfileId}\nAddress: {wallet.WalletAddress}\nChallenge: {challengeId}";
     }
 }
 
@@ -117,7 +138,7 @@ public sealed record WalletChallengeResponse(
 public sealed record VerifyWalletChallengeRequest(
     string? SignedMessageHash,
     string Signature,
-    string RecoveredAddress);
+    string? RecoveredAddress);
 
 public sealed record WalletVerificationResponse(
     Guid WalletProfileId,

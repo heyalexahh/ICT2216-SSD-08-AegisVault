@@ -31,6 +31,7 @@ services:
       ASPNETCORE_HTTP_PORTS: "5000"
       ConnectionStrings__AppDb: "Host=db-app;Port=5432;Database=aegisvault;Username=aegis;Password=${APP_DB_PASSWORD:-devpassword}"
       ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit;Password=${AUDIT_DB_PASSWORD:-devauditpassword}"
+      ETHERSCAN_API_KEY: ${ETHERSCAN_API_KEY:-}
     networks:
       aegis:
         ipv4_address: 10.88.10.3

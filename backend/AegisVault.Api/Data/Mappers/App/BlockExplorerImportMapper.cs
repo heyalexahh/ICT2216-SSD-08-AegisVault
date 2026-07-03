@@ -29,6 +29,26 @@ public class BlockExplorerImportMapper : IBlockExplorerImportMapper
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<string>> GetExistingTransactionHashesAsync(IReadOnlyCollection<string> hashes, CancellationToken cancellationToken)
+    {
+        if (hashes.Count == 0)
+        {
+            return Array.Empty<string>();
+        }
+
+        return await db.TransactionRecords
+            .AsNoTracking()
+            .Where(transaction => transaction.TransactionHash != null && hashes.Contains(transaction.TransactionHash))
+            .Select(transaction => transaction.TransactionHash!)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task AddTransactionsAsync(IEnumerable<TransactionRecord> transactions, CancellationToken cancellationToken)
+    {
+        db.TransactionRecords.AddRange(transactions);
+        return Task.CompletedTask;
+    }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         return db.SaveChangesAsync(cancellationToken);

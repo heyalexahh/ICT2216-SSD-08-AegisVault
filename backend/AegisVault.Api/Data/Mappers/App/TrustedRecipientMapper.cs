@@ -44,15 +44,16 @@ public class TrustedRecipientMapper : ITrustedRecipientMapper
 
     public async Task<IReadOnlyList<TrustedRecipient>> GetByUserIdAsync(Guid userId, bool includeRemoved, CancellationToken cancellationToken)
     {
-        var query = db.TrustedRecipients.AsNoTracking().Where(recipient => recipient.UserId == userId);
-        if (!includeRemoved)
-        {
-            query = query.Where(recipient => recipient.Status != RecipientStatus.REMOVED);
-        }
-
-        return await query
+        // Filter the enum status in memory: EF mistranslates enum comparisons in a
+        // SQL WHERE clause into a malformed type cast ("users.recipient_status").
+        var recipients = await db.TrustedRecipients.AsNoTracking()
+            .Where(recipient => recipient.UserId == userId)
             .OrderByDescending(recipient => recipient.CreatedAt)
             .ToListAsync(cancellationToken);
+
+        return includeRemoved
+            ? recipients
+            : recipients.Where(recipient => recipient.Status != RecipientStatus.REMOVED).ToList();
     }
 
     public Task<TrustedRecipient?> GetByIdAsync(Guid trustedRecipientId, CancellationToken cancellationToken)

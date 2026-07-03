@@ -191,9 +191,9 @@ public class AppDbContext : DbContext
             entity.Property(wallet => wallet.UserId).HasColumnName("user_id");
             entity.Property(wallet => wallet.WalletLabel).HasColumnName("wallet_label").HasMaxLength(255);
             entity.Property(wallet => wallet.WalletAddress).HasColumnName("wallet_address").HasMaxLength(255);
-            entity.Property(wallet => wallet.NetworkType).HasColumnName("network_type").HasColumnType("users.network_type");
+            entity.Property(wallet => wallet.NetworkType).HasColumnName("network_type");
             entity.Property(wallet => wallet.Metadata).HasColumnName("metadata").HasColumnType("jsonb");
-            entity.Property(wallet => wallet.OwnershipStatus).HasColumnName("ownership_status").HasColumnType("users.wallet_ownership_status");
+            entity.Property(wallet => wallet.OwnershipStatus).HasColumnName("ownership_status");
             entity.Property(wallet => wallet.IsActive).HasColumnName("is_active");
             entity.Property(wallet => wallet.CreatedAt).HasColumnName("created_at");
             entity.Property(wallet => wallet.UpdatedAt).HasColumnName("updated_at");
@@ -214,7 +214,7 @@ public class AppDbContext : DbContext
             entity.Property(challenge => challenge.SignedMessageHash).HasColumnName("signed_message_hash").HasMaxLength(255);
             entity.Property(challenge => challenge.Signature).HasColumnName("signature").HasMaxLength(500);
             entity.Property(challenge => challenge.RecoveredAddress).HasColumnName("recovered_address").HasMaxLength(255);
-            entity.Property(challenge => challenge.Status).HasColumnName("status").HasColumnType("users.challenge_status");
+            entity.Property(challenge => challenge.Status).HasColumnName("status");
             entity.Property(challenge => challenge.IssuedAt).HasColumnName("issued_at");
             entity.Property(challenge => challenge.ExpiresAt).HasColumnName("expires_at");
             entity.Property(challenge => challenge.VerifiedAt).HasColumnName("verified_at");
@@ -232,9 +232,9 @@ public class AppDbContext : DbContext
             entity.Property(recipient => recipient.UserId).HasColumnName("user_id");
             entity.Property(recipient => recipient.RecipientLabel).HasColumnName("recipient_label").HasMaxLength(255);
             entity.Property(recipient => recipient.RecipientAddress).HasColumnName("recipient_address").HasMaxLength(255);
-            entity.Property(recipient => recipient.NetworkType).HasColumnName("network_type").HasColumnType("users.network_type");
+            entity.Property(recipient => recipient.NetworkType).HasColumnName("network_type");
             entity.Property(recipient => recipient.Remarks).HasColumnName("remarks");
-            entity.Property(recipient => recipient.Status).HasColumnName("status").HasColumnType("users.recipient_status");
+            entity.Property(recipient => recipient.Status).HasColumnName("status");
             entity.Property(recipient => recipient.CreatedAt).HasColumnName("created_at");
             entity.Property(recipient => recipient.UpdatedAt).HasColumnName("updated_at");
             entity.Property(recipient => recipient.RemovedAt).HasColumnName("removed_at");
@@ -290,7 +290,7 @@ public class AppDbContext : DbContext
             entity.Property(import => import.WalletProfileId).HasColumnName("wallet_profile_id");
             entity.Property(import => import.InitiatedByUserId).HasColumnName("initiated_by_user_id");
             entity.Property(import => import.ProviderName).HasColumnName("provider_name").HasMaxLength(255);
-            entity.Property(import => import.ImportStatus).HasColumnName("import_status").HasColumnType("users.import_status");
+            entity.Property(import => import.ImportStatus).HasColumnName("import_status");
             entity.Property(import => import.ImportedCount).HasColumnName("imported_count");
             entity.Property(import => import.StartedAt).HasColumnName("started_at");
             entity.Property(import => import.CompletedAt).HasColumnName("completed_at");
@@ -310,11 +310,12 @@ public class AppDbContext : DbContext
             entity.Property(transaction => transaction.SubmittedByUserId).HasColumnName("submitted_by_user_id");
             entity.Property(transaction => transaction.ImportBatchId).HasColumnName("import_batch_id");
             entity.Property(transaction => transaction.Amount).HasColumnName("amount").HasPrecision(20, 8);
-            entity.Property(transaction => transaction.NetworkType).HasColumnName("network_type").HasColumnType("users.network_type");
+            entity.Property(transaction => transaction.NetworkType).HasColumnName("network_type");
             entity.Property(transaction => transaction.TransactionHash).HasColumnName("transaction_hash").HasMaxLength(255);
+            entity.Property(transaction => transaction.RecipientAddress).HasColumnName("recipient_address").HasMaxLength(255);
             entity.Property(transaction => transaction.TransactionTimestamp).HasColumnName("transaction_timestamp");
-            entity.Property(transaction => transaction.SourceType).HasColumnName("source_type").HasColumnType("users.transaction_source_type");
-            entity.Property(transaction => transaction.TransactionStatus).HasColumnName("transaction_status").HasColumnType("users.transaction_status");
+            entity.Property(transaction => transaction.SourceType).HasColumnName("source_type");
+            entity.Property(transaction => transaction.TransactionStatus).HasColumnName("transaction_status");
             entity.Property(transaction => transaction.CreatedAt).HasColumnName("created_at");
             entity.Property(transaction => transaction.UpdatedAt).HasColumnName("updated_at");
             entity.HasIndex(transaction => transaction.TransactionHash).IsUnique();
