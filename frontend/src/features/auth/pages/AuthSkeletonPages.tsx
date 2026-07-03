@@ -4,6 +4,7 @@ import { Check, Download, Eye, EyeOff, ShieldAlert } from "lucide-react";
 import { OtpInput } from "../../../components/auth/OtpInput";
 import { RegistrationProgress } from "../../../components/auth/RegistrationProgress";
 import { AuthLayout } from "../../../layouts/AuthLayout";
+import { ApiError } from "../../../services/apiClient";
 import { authService, passwordRules } from "../../../services/authService";
 
 export function RegisterAccountPage() {
@@ -19,25 +20,38 @@ export function RegisterAccountPage() {
   const [serverError, setServerError] = useState<string | null>(null);
 
   const ruleResults = useMemo(() => passwordRules.map((rule) => ({ ...rule, passed: rule.test(password) })), [password]);
+
+  // Real validity flags — used both by handleSubmit and by the display strings below. Keeping the
+  // check independent of `submitted` state avoids the classic setState-timing pitfall where
+  // reading `submitted` inside the same handler that just called setSubmitted(true) still sees
+  // the old value, so bad values could slip through on the first submit click.
+  const displayNameInvalid = !displayName.trim();
+  const emailInvalid = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const passwordInvalid = !ruleResults.every((rule) => rule.passed);
+  const confirmInvalid = password !== confirmPassword;
+  const termsInvalid = !acceptedTerms;
+  const isInvalid = displayNameInvalid || emailInvalid || passwordInvalid || confirmInvalid || termsInvalid;
+
   const errors = {
-    displayName: submitted && !displayName.trim() ? "Enter your display name." : "",
-    email: submitted && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? "Enter a valid email address." : "",
-    password: submitted && !ruleResults.every((rule) => rule.passed) ? "Use a password that meets every requirement." : "",
-    confirmPassword: submitted && password !== confirmPassword ? "Passwords must match." : "",
-    terms: submitted && !acceptedTerms ? "Acknowledge the security terms to continue." : "",
+    displayName: submitted && displayNameInvalid ? "Enter your display name." : "",
+    email: submitted && emailInvalid ? "Enter a valid email address." : "",
+    password: submitted && passwordInvalid ? "Use a password that meets every requirement." : "",
+    confirmPassword: submitted && confirmInvalid ? "Passwords must match." : "",
+    terms: submitted && termsInvalid ? "Acknowledge the security terms to continue." : "",
   };
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
     setServerError(null);
-    if (Object.values(errors).some(Boolean) || !displayName.trim() || !acceptedTerms || password !== confirmPassword) return;
+    if (isInvalid) return;
     setSubmitting(true);
     try {
       await authService.beginRegistration({ displayName, email, password });
       navigate("/register/2fa");
-    } catch {
-      setServerError("Unable to create the account right now. Try again in a moment.");
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Unable to create the account right now. Try again in a moment.";
+      setServerError(message);
     } finally {
       setSubmitting(false);
     }

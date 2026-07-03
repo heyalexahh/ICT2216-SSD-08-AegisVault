@@ -38,21 +38,12 @@ public class SessionMapper : ISessionMapper
         return await _context.SaveChangesAsync() > 0;
     }
 
+    // Soft-revokes every un-revoked session for the given user. Used on password reset
+    // (SFR-1.12) and on administrator account disable (FR-6.2). Returns the number of rows updated.
     public async Task<int> RevokeAllForUserAsync(Guid userId)
     {
-        var sessions = await _context.UserSessions
+        return await _context.UserSessions
             .Where(s => s.UserId == userId && s.RevokedAt == null)
-            .ToListAsync();
-
-        if (sessions.Count == 0) return 0;
-
-        var now = DateTimeOffset.UtcNow;
-        foreach (var session in sessions)
-        {
-            session.RevokedAt = now;
-        }
-
-        await _context.SaveChangesAsync();
-        return sessions.Count;
+            .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevokedAt, (DateTimeOffset?)DateTimeOffset.UtcNow));
     }
 }

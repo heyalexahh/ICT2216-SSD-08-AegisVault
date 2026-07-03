@@ -33,12 +33,17 @@ public class BlockExplorerImportControl
     }
 
     public async Task<ImportBatchResponse> CreateImportBatchAsync(
+        Guid userId,
         Guid walletProfileId,
         CreateImportBatchRequest request,
         CancellationToken cancellationToken)
     {
-        var wallet = await walletProfileMapper.GetByIdAsync(walletProfileId, cancellationToken)
-            ?? throw new KeyNotFoundException("Wallet profile not found.");
+        var wallet = await GetOwnedWalletOrThrowAsync(userId, walletProfileId, cancellationToken);
+
+        if (!wallet.IsActive)
+        {
+            throw new InvalidOperationException("Cannot import history for a deactivated wallet profile.");
+        }
 
         var now = DateTimeOffset.UtcNow;
         var batch = new BlockExplorerImport
@@ -75,13 +80,23 @@ public class BlockExplorerImportControl
         }
     }
 
-    public async Task<IReadOnlyList<ImportBatchResponse>> GetImportBatchesAsync(Guid walletProfileId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ImportBatchResponse>> GetImportBatchesAsync(Guid userId, Guid walletProfileId, CancellationToken cancellationToken)
     {
-        _ = await walletProfileMapper.GetByIdAsync(walletProfileId, cancellationToken)
-            ?? throw new KeyNotFoundException("Wallet profile not found.");
+        _ = await GetOwnedWalletOrThrowAsync(userId, walletProfileId, cancellationToken);
 
         var batches = await blockExplorerImportMapper.GetByWalletProfileIdAsync(walletProfileId, cancellationToken);
         return batches.Select(ToResponse).ToList();
+    }
+
+    private async Task<WalletProfile> GetOwnedWalletOrThrowAsync(Guid userId, Guid walletProfileId, CancellationToken cancellationToken)
+    {
+        var wallet = await walletProfileMapper.GetByIdAsync(walletProfileId, cancellationToken);
+        if (wallet is null || wallet.UserId != userId)
+        {
+            throw new KeyNotFoundException("Wallet profile not found.");
+        }
+
+        return wallet;
     }
 
     private async Task<int> PersistTransactionsAsync(

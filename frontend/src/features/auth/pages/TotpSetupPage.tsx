@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Copy } from "lucide-react";
+import QRCode from "qrcode";
 import { OtpInput } from "../../../components/auth/OtpInput";
 import { authService, type TotpSetup } from "../../../services/authService";
 import { AuthLayout } from "../../../layouts/AuthLayout";
@@ -17,9 +18,22 @@ export function TotpSetupPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    void authService.getTotpSetup().then(setSetup).catch(() => {
-      setError("Two-factor setup is unavailable right now. Try again in a moment.");
-    });
+    let cancelled = false;
+    void authService.getTotpSetup()
+      .then(async (result) => {
+        if (cancelled) return;
+        // Turn the otpauth:// URI into a data URL so the existing <img> renders a real QR.
+        try {
+          const qrCodeImageUrl = await QRCode.toDataURL(result.provisioningUri, { width: 160, margin: 1 });
+          if (!cancelled) setSetup({ ...result, qrCodeImageUrl });
+        } catch {
+          if (!cancelled) setSetup(result);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setError("Two-factor setup is unavailable right now. Try again in a moment.");
+      });
+    return () => { cancelled = true; };
   }, []);
 
   const codeValue = code.join("");

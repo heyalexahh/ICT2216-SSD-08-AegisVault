@@ -6,9 +6,6 @@ namespace AegisVault.Api.Domain.Controls;
 
 public class TrustedRecipientsControl
 {
-    private static readonly Guid DevUserId = Guid.Parse("11111111-1111-1111-1111-111111111111");
-    private static readonly Guid DevAdminUserId = Guid.Parse("22222222-2222-2222-2222-222222222222");
-    private static readonly Guid DevAuditorUserId = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly Regex AddressPattern = new("^0x[0-9a-fA-F]{40}$", RegexOptions.Compiled);
 
     private readonly ITrustedRecipientMapper trustedRecipientMapper;
@@ -18,17 +15,16 @@ public class TrustedRecipientsControl
         this.trustedRecipientMapper = trustedRecipientMapper;
     }
 
-    public async Task<TrustedRecipientResponse> AddTrustedRecipientAsync(CreateTrustedRecipientRequest request, CancellationToken cancellationToken)
+    public async Task<TrustedRecipientResponse> AddTrustedRecipientAsync(Guid userId, CreateTrustedRecipientRequest request, CancellationToken cancellationToken)
     {
         ValidateLabel(request.RecipientLabel);
         ValidateRecipientAddress(request.RecipientAddress);
-        await EnsureUserExistsAsync(request.UserId, cancellationToken);
 
         var now = DateTimeOffset.UtcNow;
         var recipient = new TrustedRecipient
         {
             TrustedRecipientId = Guid.NewGuid(),
-            UserId = request.UserId,
+            UserId = userId,
             RecipientLabel = request.RecipientLabel.Trim(),
             RecipientAddress = request.RecipientAddress.Trim(),
             NetworkType = request.Network,
@@ -49,10 +45,10 @@ public class TrustedRecipientsControl
         return recipients.Select(ToResponse).ToList();
     }
 
-    public async Task<TrustedRecipientResponse> EditTrustedRecipientAsync(Guid trustedRecipientId, UpdateTrustedRecipientRequest request, CancellationToken cancellationToken)
+    public async Task<TrustedRecipientResponse> EditTrustedRecipientAsync(Guid userId, Guid trustedRecipientId, UpdateTrustedRecipientRequest request, CancellationToken cancellationToken)
     {
         ValidateLabel(request.RecipientLabel);
-        var recipient = await GetTrackedOrThrowAsync(trustedRecipientId, cancellationToken);
+        var recipient = await GetOwnedOrThrowAsync(userId, trustedRecipientId, cancellationToken);
 
         if (recipient.Status == RecipientStatus.REMOVED)
         {
@@ -66,9 +62,9 @@ public class TrustedRecipientsControl
         return ToResponse(recipient);
     }
 
-    public async Task<TrustedRecipientResponse> RemoveTrustedRecipientAsync(Guid trustedRecipientId, CancellationToken cancellationToken)
+    public async Task<TrustedRecipientResponse> RemoveTrustedRecipientAsync(Guid userId, Guid trustedRecipientId, CancellationToken cancellationToken)
     {
-        var recipient = await GetTrackedOrThrowAsync(trustedRecipientId, cancellationToken);
+        var recipient = await GetOwnedOrThrowAsync(userId, trustedRecipientId, cancellationToken);
         if (recipient.Status != RecipientStatus.REMOVED)
         {
             var now = DateTimeOffset.UtcNow;
@@ -81,36 +77,17 @@ public class TrustedRecipientsControl
         return ToResponse(recipient);
     }
 
-    private async Task<TrustedRecipient> GetTrackedOrThrowAsync(Guid trustedRecipientId, CancellationToken cancellationToken)
+    // Loads the recipient only if it belongs to the authenticated user; otherwise "not found"
+    // so a caller can't read or modify another user's recipients by id.
+    private async Task<TrustedRecipient> GetOwnedOrThrowAsync(Guid userId, Guid trustedRecipientId, CancellationToken cancellationToken)
     {
-        return await trustedRecipientMapper.GetByIdAsync(trustedRecipientId, cancellationToken)
-            ?? throw new KeyNotFoundException("Trusted recipient not found.");
-    }
-
-    private async Task EnsureUserExistsAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        if (userId == DevUserId)
+        var recipient = await trustedRecipientMapper.GetByIdAsync(trustedRecipientId, cancellationToken);
+        if (recipient is null || recipient.UserId != userId)
         {
-            await trustedRecipientMapper.EnsureUserAccountAsync(userId, "dev-user-11111111@aegis.local", "Standard User", UserRole.USER, cancellationToken);
-            return;
+            throw new KeyNotFoundException("Trusted recipient not found.");
         }
 
-        if (userId == DevAdminUserId)
-        {
-            await trustedRecipientMapper.EnsureUserAccountAsync(userId, "dev-admin-22222222@aegis.local", "Admin", UserRole.ADMINISTRATOR, cancellationToken);
-            return;
-        }
-
-        if (userId == DevAuditorUserId)
-        {
-            await trustedRecipientMapper.EnsureUserAccountAsync(userId, "dev-auditor-33333333@aegis.local", "Auditor", UserRole.AUDITOR, cancellationToken);
-            return;
-        }
-
-        if (!await trustedRecipientMapper.UserExistsAsync(userId, cancellationToken))
-        {
-            throw new KeyNotFoundException("User not found.");
-        }
+        return recipient;
     }
 
     private static void ValidateLabel(string label)
@@ -146,7 +123,6 @@ public class TrustedRecipientsControl
 }
 
 public sealed record CreateTrustedRecipientRequest(
-    Guid UserId,
     string RecipientLabel,
     string RecipientAddress,
     NetworkType Network,

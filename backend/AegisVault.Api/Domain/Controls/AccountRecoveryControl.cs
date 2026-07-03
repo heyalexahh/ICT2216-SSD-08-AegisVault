@@ -18,6 +18,7 @@ namespace AegisVault.Api.Services.App
         private readonly IAccountRecoveryMapper _recoveryMapper;
         private readonly IUserAccountMapper _userAccountMapper;
         private readonly IUserCredentialMapper _credentialMapper;
+        private readonly ISessionMapper _sessionMapper;
         private readonly IConfiguration _configuration;
         private readonly ILogger<AccountRecoveryControl> _logger;
 
@@ -25,12 +26,14 @@ namespace AegisVault.Api.Services.App
             IAccountRecoveryMapper recoveryMapper,
             IUserAccountMapper userAccountMapper,
             IUserCredentialMapper credentialMapper,
+            ISessionMapper sessionMapper,
             IConfiguration configuration,
             ILogger<AccountRecoveryControl> logger)
         {
             _recoveryMapper = recoveryMapper;
             _userAccountMapper = userAccountMapper;
             _credentialMapper = credentialMapper;
+            _sessionMapper = sessionMapper;
             _configuration = configuration;
             _logger = logger;
         }
@@ -92,6 +95,9 @@ namespace AegisVault.Api.Services.App
             string newPasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
             await _credentialMapper.UpdatePasswordHashAsync(user.UserId, newPasswordHash);
             await _recoveryMapper.UpdateRecoveryCodeStatusAsync(record.RecoveryCodeId, true);
+            // SFR-1.12: invalidate every active session for this user so an attacker who was
+            // already inside gets kicked out immediately alongside the credential reset.
+            await _sessionMapper.RevokeAllForUserAsync(user.UserId);
             return true;
         }
 
