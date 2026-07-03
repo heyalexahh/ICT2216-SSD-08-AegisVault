@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Shield } from "lucide-react";
 import { ApiError } from "../../../services/apiClient";
 import { useAuth } from "../../../state/useAuth";
-import { Role } from "../../../types/domain";
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -28,22 +27,10 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const result = await beginPasswordLogin(email, password);
-      if (result.totpRequired) {
-        navigate("/login/2fa");
-      } else if (result.mustCompleteSetup && result.user) {
-        // TOTP was never enrolled (registration bailed after the account was created).
-        // Pin the user to the setup page — the dashboard shouldn't be reachable until 2FA is on.
-        navigate("/register/2fa", { replace: true });
-      } else if (result.user) {
-        const destination =
-          result.user.role === Role.Administrator ? "/admin/dashboard"
-          : result.user.role === Role.Auditor ? "/audit/overview"
-          : "/app/dashboard";
-        navigate(destination, { replace: true });
-      }
+      // Every successful password step lands here. If TOTP isn't enrolled yet, force setup;
+      // otherwise send them to the code-entry page. No full session exists until /verify-totp.
+      navigate(result.mustCompleteSetup ? "/register/2fa" : "/login/2fa", { replace: true });
     } catch (err) {
-      // Backend already returns spec-appropriate wording (generic for wrong credentials,
-      // specific for lockout / rate limit) — surface it instead of a fixed string.
       const message = err instanceof ApiError ? err.message : "Unable to sign in with the provided credentials.";
       setError(message);
     } finally {

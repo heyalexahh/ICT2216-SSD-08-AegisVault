@@ -117,10 +117,18 @@ namespace AegisVault.Api.Services.App
                 bool ok = totp.VerifyTotp(totpCode, out _, new VerificationWindow(previous: 1, future: 1));
                 if (!ok) return false;
 
-                // First successful verification completes setup — flip the enabled flag.
+                // First successful verification completes setup: flip TotpEnabled AND move the
+                // account from PENDING_VERIFICATION to ACTIVE (SFR-1.4).
                 if (!credentials.TotpEnabled)
                 {
                     await _credentialMapper.SetTotpEnabledAsync(userId, true);
+                    var user = await _userAccountMapper.FindByIdAsync(userId);
+                    if (user is not null && user.AccountStatus == AccountStatus.PENDING_VERIFICATION)
+                    {
+                        user.AccountStatus = AccountStatus.ACTIVE;
+                        user.UpdatedAt = DateTimeOffset.UtcNow;
+                        await _userAccountMapper.UpdateAsync(user);
+                    }
                 }
                 return true;
             }

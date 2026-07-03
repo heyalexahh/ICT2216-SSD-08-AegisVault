@@ -49,6 +49,14 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = "Enter a valid email address." });
             }
+            if (string.IsNullOrWhiteSpace(request.DisplayName))
+            {
+                return BadRequest(new { Error = "Enter your display name." });
+            }
+            if (!IsValidPassword(request.Password))
+            {
+                return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
             try
             {
                 var user = await _accountControl.CreateUserAccountAsync(request.Email, request.DisplayName, request.Password);
@@ -105,44 +113,20 @@ namespace AegisVault.Api.Controllers
             var credentials = await _credentialMapper.FindCredentialByUserIdAsync(user.UserId);
             var totpEnabled = credentials?.TotpEnabled ?? false;
 
-            if (totpEnabled)
-            {
-                // Password ok, TOTP required — issue a short-lived pending token that only
-                // /verify-totp accepts. No full session cookie yet, so protected routes stay locked.
-                var pendingToken = await _sessionControl.CreatePendingAuthAsync(
-                    user.UserId,
-                    ClientType.WEB,
-                    HttpContext.Connection.RemoteIpAddress,
-                    Request.Headers.UserAgent.ToString());
-                SetPendingCookie(pendingToken);
-                return Ok(new { totpRequired = true });
-            }
-
-            // No TOTP configured yet — could be registration auto-login, or a user who bailed
-            // mid-setup and is trying to sign in again. Issue a full session so they can reach
-            // /totp-setup, but tell the client to route them to setup instead of the dashboard.
-            // AuthenticationControl.VerifyTotpAsync flips TotpEnabled=true on first success, at
-            // which point future logins go through the pending-cookie path above.
-            var sessionToken = await _sessionControl.CreateUserSessionAsync(
+            // Password ok — always issue a short-lived pending token, never a full session.
+            // A full aegis_session is only minted by /verify-totp after the TOTP factor is
+            // proven. This is what makes 2FA mandatory: an attacker with a valid password can
+            // only reach /totp-setup and /verify-totp, nothing else, until they prove TOTP.
+            var pendingToken = await _sessionControl.CreatePendingAuthAsync(
                 user.UserId,
-                user.Role,
                 ClientType.WEB,
                 HttpContext.Connection.RemoteIpAddress,
                 Request.Headers.UserAgent.ToString());
-            SetSessionCookie(sessionToken);
-
+            SetPendingCookie(pendingToken);
             return Ok(new
             {
-                totpRequired = false,
-                mustCompleteSetup = true,
-                user = new
-                {
-                    id = user.UserId,
-                    email = user.Email,
-                    displayName = user.DisplayName,
-                    role = user.Role,
-                    status = user.AccountStatus,
-                }
+                totpRequired = true,
+                mustCompleteSetup = !totpEnabled,
             });
         }
 
@@ -179,6 +163,10 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
             }
+            if (!IsValidPassword(request.NewPassword))
+            {
+                return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
             var success = await _recoveryControl.ResetPasswordAsync(request.Email, request.Code, request.NewPassword);
             if (!success)
             {
@@ -189,24 +177,26 @@ namespace AegisVault.Api.Controllers
 
 
         // -----------------------------------------
-        // Protected Endpoints (Requires Authentication)
+        // TOTP setup + verification (aegis_pending cookie flow)
         // -----------------------------------------
 
-        // TotpSetupPage calls this on mount to render the QR code + manual entry key.
-        // Idempotent: repeat calls during setup return the same secret; refuses once TOTP is enabled.
-        [Authorize]
+        // Displays the QR code + manual entry key for the setup wizard. Accepts the pending
+        // cookie only — the full session cookie is never held while TOTP is unverified.
+        // Idempotent: repeat calls return the same secret while TotpEnabled=false. Refuses
+        // once TOTP is already enabled (which is only possible with a fresh pending cookie
+        // from a subsequent login, so this is really an anti-footgun guard).
         [HttpGet("totp-setup")]
         public async Task<IActionResult> TotpSetup()
         {
-            var userId = GetAuthenticatedUserId();
-            if (userId is null) return Unauthorized();
+            var pending = ReadPendingContext();
+            if (pending is null) return Unauthorized();
 
-            var user = await _accountControl.GetUserProfileByIdAsync(userId.Value);
+            var user = await _accountControl.GetUserProfileByIdAsync(pending.Value.userId);
             if (user is null) return Unauthorized();
 
             try
             {
-                var secret = await _authControl.EnableTotpAsync(userId.Value);
+                var secret = await _authControl.EnableTotpAsync(pending.Value.userId);
                 var manualKey = FormatManualKey(secret);
                 var otpauthUri = $"otpauth://totp/AegisVault:{Uri.EscapeDataString(user.Email)}?secret={secret}&issuer=AegisVault&algorithm=SHA1&digits=6&period=30";
                 return Ok(new { secret, manualKey, otpauthUri });
@@ -217,40 +207,33 @@ namespace AegisVault.Api.Controllers
             }
         }
 
-        [Authorize]
-        [HttpPost("enable-totp")]
-        public async Task<IActionResult> EnableTotp()
-        {
-            var userId = GetAuthenticatedUserId();
-            if (userId is null) return Unauthorized();
-
-            var secret = await _authControl.EnableTotpAsync(userId.Value);
-            return Ok(new { TotpSecret = secret });
-        }
-
-        // Two flows share this endpoint:
-        //   Login-completion (aegis_pending cookie): password step already succeeded, TOTP required
-        //     — verify code, swap pending cookie for full session, return the user profile.
-        //   Setup (aegis_session cookie, [Authorize] semantics): initial TOTP enrolment during
-        //     registration — verify code, VerifyTotpAsync flips TotpEnabled=true.
+        // Handles both login-completion and initial setup — same code path, because
+        // VerifyTotpAsync flips TotpEnabled=true on the first successful verification.
         [HttpPost("verify-totp")]
         public async Task<IActionResult> VerifyTotp([FromBody] VerifyTotpRequest request)
         {
-            if (Request.Cookies.TryGetValue(PendingCookieName, out var pendingToken) && !string.IsNullOrEmpty(pendingToken))
+            if (!Request.Cookies.TryGetValue(PendingCookieName, out var pendingToken) || string.IsNullOrEmpty(pendingToken))
             {
-                return await CompletePendingLoginAsync(pendingToken, request.Code);
+                return Unauthorized(new { Error = "Sign in again." });
             }
+            return await CompletePendingLoginAsync(pendingToken, request.Code);
+        }
 
-            // No pending cookie — must be an authenticated setup flow.
-            var userId = GetAuthenticatedUserId();
-            if (userId is null) return Unauthorized();
-
-            var isValid = await _authControl.VerifyTotpAsync(userId.Value, request.Code);
-            if (!isValid)
+        // Reads and validates the pending cookie. Returns (userId, jti) on success or null.
+        // On invalid/expired token, clears the cookie so the browser doesn't keep resending it.
+        private (Guid userId, string jti)? ReadPendingContext()
+        {
+            if (!Request.Cookies.TryGetValue(PendingCookieName, out var token) || string.IsNullOrEmpty(token))
             {
-                return BadRequest(new { Error = "Invalid verification code." });
+                return null;
             }
-            return Ok(new { IsValid = true });
+            var validation = _sessionControl.ValidatePendingToken(token);
+            if (validation is null)
+            {
+                ClearPendingCookie();
+                return null;
+            }
+            return validation;
         }
 
         private async Task<IActionResult> CompletePendingLoginAsync(string pendingToken, string code)
@@ -311,6 +294,10 @@ namespace AegisVault.Api.Controllers
             var userId = GetAuthenticatedUserId();
             if (userId is null) return Unauthorized();
 
+            if (!IsValidPassword(request.NewPassword))
+            {
+                return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
             var success = await _authControl.ChangePasswordAsync(userId.Value, request.OldPassword, request.NewPassword);
             if (!success)
             {
@@ -349,6 +336,47 @@ namespace AegisVault.Api.Controllers
                 @"^[^\s@]+@[^\s@]+\.[^\s@]+$",
                 System.Text.RegularExpressions.RegexOptions.CultureInvariant,
                 TimeSpan.FromMilliseconds(200));
+        }
+
+        // Mirrors the frontend passwordRules AND enforces NFSR-1.1 (12–128 chars). Frontend rules
+        // are a UX hint; this is the actual gate — never rely on the client to check password
+        // strength, since anyone with curl / Burp can bypass it.
+        private const string PasswordRequirementsMessage =
+            "Password must be 12–128 characters, include uppercase, lowercase, a digit, and a symbol, and must not be a commonly-known password.";
+
+        // SFR-1.3: compact denylist of passwords that satisfy the character-class rules but are
+        // well-known to be weak. Case-insensitive match against the whole password. This is
+        // defence-in-depth, not comprehensive — for real production, plug in the Pwned Passwords
+        // k-anonymity API or ship a longer list. Matches focus on 12+ char variants that would
+        // pass the class rules above.
+        private static readonly HashSet<string> PasswordDenylist = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Password12345!", "Password12345@", "Password1234!!", "Password1!23456", "Passw0rd!Passw0rd!",
+            "Welcome12345!", "Welcome1234!!", "Welcome123456!", "Welcome@123456", "Welcome1!Welcome1!",
+            "Qwerty12345!", "Qwerty123456!", "Qwerty@12345",
+            "Letmein12345!", "Letmein123456!", "Letmein!12345",
+            "Admin12345!!", "Admin123456!!", "Admin@123456",
+            "Iloveyou1234!", "Iloveyou@123!", "Monkey123456!", "Dragon123456!",
+            "Football1234!", "Baseball123!!", "Superman123!!", "Batman12345!!",
+            "Sunshine1234!", "Princess1234!",
+            "Aegisvault123!", "AegisVault1234!", "AegisVault123456!",
+        };
+
+        private static bool IsValidPassword(string? password)
+        {
+            if (string.IsNullOrEmpty(password)) return false;
+            if (password.Length < 12 || password.Length > 128) return false;
+            bool hasUpper = false, hasLower = false, hasDigit = false, hasSymbol = false;
+            foreach (var ch in password)
+            {
+                if (char.IsUpper(ch)) hasUpper = true;
+                else if (char.IsLower(ch)) hasLower = true;
+                else if (char.IsDigit(ch)) hasDigit = true;
+                else hasSymbol = true;
+            }
+            if (!(hasUpper && hasLower && hasDigit && hasSymbol)) return false;
+            if (PasswordDenylist.Contains(password)) return false;
+            return true;
         }
 
         private void SetSessionCookie(string token)

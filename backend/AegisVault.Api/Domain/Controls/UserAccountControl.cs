@@ -37,7 +37,9 @@ namespace AegisVault.Api.Services.App
                 Email = email,
                 DisplayName = displayName,
                 Role = UserRole.USER,
-                AccountStatus = AccountStatus.ACTIVE,
+                // SFR-1.4: account is not activated until the user successfully verifies a TOTP
+                // code. VerifyTotpAsync flips this to ACTIVE alongside TotpEnabled=true.
+                AccountStatus = AccountStatus.PENDING_VERIFICATION,
                 CreatedAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow,
                 LastLoginAt = null,

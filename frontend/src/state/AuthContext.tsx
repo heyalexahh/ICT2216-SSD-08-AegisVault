@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { setUnauthorizedHandler } from "../services/apiClient";
 import { authService } from "../services/authService";
 import { type CurrentUser } from "../types/domain";
 import { AuthContext, type AuthContextValue } from "./authContextObject";
@@ -26,20 +27,35 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
+  // Wire the global 401 handler: when any protected call comes back unauthorized
+  // (session cookie expired or revoked server-side), clear local user state and hard-redirect
+  // to /session-expired so the user gets a friendly page instead of a blank one.
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      window.localStorage.removeItem(storageKey);
+      // Avoid clobbering unauthenticated flows (already on /login, /register, /recover, /).
+      const path = window.location.pathname;
+      const alreadyOnPublicPage = path === "/" || path.startsWith("/login") || path.startsWith("/register") ||
+        path.startsWith("/recover") || path === "/session-expired" || path === "/access-denied";
+      if (!alreadyOnPublicPage) {
+        window.location.assign("/session-expired");
+      } else {
+        // Same-page recovery: just drop local state so guards re-evaluate.
+        setUser(null);
+      }
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       isAuthenticated: user !== null,
       role: user?.role ?? null,
       async beginPasswordLogin(email: string, password: string) {
-        const result = await authService.beginPasswordLogin({ email, password });
-        // If TOTP isn't required (fresh account, no TOTP yet), the backend already issued a full
-        // session cookie, so we mark the user as authenticated locally right away.
-        if (!result.totpRequired && result.user) {
-          setUser(result.user);
-          window.localStorage.setItem(storageKey, JSON.stringify(result.user));
-        }
-        return result;
+        // Password login only sets a short-lived pending cookie server-side. The full session
+        // (and any local user state) is established later, in completeTotpLogin.
+        return authService.beginPasswordLogin({ email, password });
       },
       async completeTotpLogin(code: string) {
         const loggedInUser = await authService.verifyLoginTotp(code);

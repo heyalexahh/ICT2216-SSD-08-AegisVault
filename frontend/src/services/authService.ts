@@ -72,20 +72,16 @@ function toCurrentUser(payload: LoginResponseUser): CurrentUser {
   };
 }
 
-// The backend returns one of three shapes on /login:
-//   { totpRequired: true }                                       — password ok, TOTP challenge next
-//   { totpRequired: false, mustCompleteSetup: true, user: ... }  — TOTP never set up; route to /register/2fa
-//   { totpRequired: false, user: ... }                           — fully authenticated (no TOTP required)
+// Password login always yields a pending cookie — never a full session. The response tells
+// the client whether the next step is /login/2fa (verify existing enrolment) or /register/2fa
+// (complete enrolment first).
 interface LoginResultResponse {
   totpRequired: boolean;
   mustCompleteSetup?: boolean;
-  user?: LoginResponseUser;
 }
 
 export interface PasswordLoginResult {
-  totpRequired: boolean;
   mustCompleteSetup: boolean;
-  user: CurrentUser | null;
 }
 
 export const authService = {
@@ -94,17 +90,7 @@ export const authService = {
       method: "POST",
       body: request,
     });
-    if (response.totpRequired) {
-      return { totpRequired: true, mustCompleteSetup: false, user: null };
-    }
-    if (!response.user) {
-      throw new Error("Unexpected login response.");
-    }
-    return {
-      totpRequired: false,
-      mustCompleteSetup: response.mustCompleteSetup === true,
-      user: toCurrentUser(response.user),
-    };
+    return { mustCompleteSetup: response.mustCompleteSetup === true };
   },
 
   async verifyLoginTotp(code: string): Promise<CurrentUser> {
