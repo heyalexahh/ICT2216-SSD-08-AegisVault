@@ -68,6 +68,17 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddScoped<UserRiskThresholdsControl>();
 builder.Services.AddScoped<ISystemRiskParametersMapper, SystemRiskParametersMapper>();
 builder.Services.AddScoped<IUserRiskThresholdMapper, UserRiskThresholdMapper>();
+
+// Function 3 - Wallet & Trusted Recipient management (UC-04, UC-05).
+builder.Services.AddScoped<IWalletProfileMapper, WalletProfileMapper>();
+builder.Services.AddScoped<ITrustedRecipientMapper, TrustedRecipientMapper>();
+builder.Services.AddScoped<IWalletVerificationMapper, WalletVerificationMapper>();
+builder.Services.AddScoped<IBlockExplorerImportMapper, BlockExplorerImportMapper>();
+builder.Services.AddScoped<WalletControl>();
+builder.Services.AddScoped<WalletVerificationControl>();
+builder.Services.AddScoped<TrustedRecipientsControl>();
+builder.Services.AddScoped<BlockExplorerImportControl>();
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
