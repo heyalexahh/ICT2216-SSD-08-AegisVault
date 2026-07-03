@@ -33,8 +33,26 @@ public class SessionMapper : ISessionMapper
         if (session == null) return false;
 
         session.RevokedAt = DateTimeOffset.UtcNow;
-        
+
         _context.UserSessions.Update(session);
         return await _context.SaveChangesAsync() > 0;
+    }
+
+    public async Task<int> RevokeAllForUserAsync(Guid userId)
+    {
+        var sessions = await _context.UserSessions
+            .Where(s => s.UserId == userId && s.RevokedAt == null)
+            .ToListAsync();
+
+        if (sessions.Count == 0) return 0;
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var session in sessions)
+        {
+            session.RevokedAt = now;
+        }
+
+        await _context.SaveChangesAsync();
+        return sessions.Count;
     }
 }
