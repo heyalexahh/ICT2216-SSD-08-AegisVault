@@ -40,8 +40,17 @@ export async function apiRequest<TResponse, TBody = unknown>(
     response.headers.get("x-correlation-id") ?? response.headers.get("x-request-id") ?? undefined;
 
   if (!response.ok) {
+    let responseMessage: string | undefined;
+    try {
+      const payload = await response.clone().json() as { error?: string; message?: string; title?: string };
+      responseMessage = payload.error ?? payload.message ?? payload.title;
+    } catch {
+      responseMessage = undefined;
+    }
+
     const message =
-      response.status === 401
+      responseMessage ??
+      (response.status === 401
         ? "Your session has expired. Please sign in again."
         : response.status === 403
           ? "You do not have permission to perform this action."
@@ -49,7 +58,7 @@ export async function apiRequest<TResponse, TBody = unknown>(
             ? "Too many requests. Please wait before trying again."
             : response.status >= 500
               ? "The service is temporarily unavailable."
-              : "The request could not be completed.";
+              : "The request could not be completed.");
     throw new ApiError(message, response.status, correlationId);
   }
 

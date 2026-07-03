@@ -36,6 +36,8 @@ export function RiskConfigurationPage() {
   const [preview, setPreview] = useState<RiskPreview | null>(null);
   const [reason, setReason] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const errors = useMemo(() => (form ? validate(form) : {}), [form]);
   const hasErrors = Object.keys(errors).length > 0;
 
@@ -52,17 +54,28 @@ export function RiskConfigurationPage() {
 
   async function review() {
     if (!form || hasErrors) return;
+    setSaveError(null);
     setPreview(await adminService.previewRiskConfiguration(form));
   }
 
   async function save() {
-    if (!form || !reason.trim()) return;
-    const saved = await adminService.updateRiskConfiguration(form, { reason });
-    setLoaded(saved);
-    setForm(saved);
-    setPreview(null);
-    setReason("");
-    setToast("Risk configuration saved.");
+    if (!form || !reason.trim() || saving) return;
+    setSaving(true);
+    setSaveError(null);
+
+    try {
+      const saved = await adminService.updateRiskConfiguration(form, { reason });
+      setLoaded(saved);
+      setForm(saved);
+      setPreview(null);
+      setReason("");
+      setToast("Risk configuration saved.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Check that the backend is running, then try again.";
+      setSaveError(`Risk configuration could not be saved. ${message}`);
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (error) return <ErrorState title="Unable to load risk configuration" />;
@@ -118,10 +131,11 @@ export function RiskConfigurationPage() {
               <tbody>{preview.changes.map((change) => <tr key={change.field}><td>{change.field}</td><td>{change.previousValue}</td><td>{change.newValue}</td><td>{change.impact}</td></tr>)}</tbody>
             </table>
             <p className="muted">{preview.affectedUserConfigurations} user configurations potentially affected.</p>
-            <label className="form-field"><span>Administrative reason</span><textarea value={reason} onChange={(event) => setReason(event.target.value)} />{!reason.trim() && <em>Reason is required before saving.</em>}</label>
+            <label className="form-field"><span>Administrative reason</span><textarea value={reason} disabled={saving} onChange={(event) => { setReason(event.target.value); setSaveError(null); }} />{!reason.trim() && <em>Reason is required before saving.</em>}</label>
+            {saveError && <p className="risk-error">{saveError}</p>}
             <div className="modal-actions">
-              <button className="secondary-button inline-button" type="button" onClick={() => setPreview(null)}>Cancel</button>
-              <button className="primary-button inline-button" type="button" disabled={!reason.trim()} onClick={() => void save()}>Save Configuration</button>
+              <button className="secondary-button inline-button" type="button" disabled={saving} onClick={() => setPreview(null)}>Cancel</button>
+              <button className="primary-button inline-button" type="button" disabled={!reason.trim() || saving} onClick={() => void save()}>{saving ? "Saving..." : "Save Configuration"}</button>
             </div>
           </section>
         </div>

@@ -1,4 +1,5 @@
 import { auditEvents, backupCodes, notifications, recipients, transactions, wallets } from "../mocks/appFixtures";
+import { apiRequest } from "./apiClient";
 import { RiskLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
 
 function assertMockMode() {
@@ -40,6 +41,41 @@ export const transactionService = {
   getTransactions: (): Promise<TransactionRecord[]> => delay(transactions),
   getTransaction: (transactionId: string): Promise<TransactionRecord> => delay(transactions.find((tx) => tx.id === transactionId) ?? transactions[0]),
   evaluate: () => delay({ risk: RiskLevel.High, score: 86, rules: ["Untrusted recipient", "Amount exceeds high-risk threshold"], explanation: "This record needs explicit re-authentication before approval." }),
+};
+
+export interface UserRiskThresholdItem {
+  parameterId: string;
+  parameterCode: string;
+  parameterName: string;
+  effectiveValue: string;
+  systemDefaultValue?: string | null;
+  minValue?: string | null;
+  maxValue?: string | null;
+  isUserOverride: boolean;
+  updatedAt: string;
+}
+
+export interface UserRiskThresholdResponse {
+  userId: string;
+  thresholds: UserRiskThresholdItem[];
+}
+
+export interface UpdateUserRiskThresholdRequest {
+  parameterCode: string;
+  thresholdValue: string;
+}
+
+export const userRiskSettingsService = {
+  getThresholds(userId: string): Promise<UserRiskThresholdResponse> {
+    return apiRequest<UserRiskThresholdResponse>(`/api/users/${userId}/risk-thresholds`);
+  },
+
+  updateThresholds(userId: string, thresholds: UpdateUserRiskThresholdRequest[]): Promise<UserRiskThresholdResponse> {
+    return apiRequest<UserRiskThresholdResponse, UpdateUserRiskThresholdRequest[]>(`/api/users/${userId}/risk-thresholds`, {
+      method: "PUT",
+      body: thresholds,
+    });
+  },
 };
 
 export const notificationService = {

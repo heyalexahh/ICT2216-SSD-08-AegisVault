@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, EyeOff, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, ShieldAlert, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
-import { EmptyState, LoadingSkeleton, Toast } from "../../../components/common/Feedback";
+import { EmptyState, ErrorState, LoadingSkeleton, Toast } from "../../../components/common/Feedback";
 import { PageSection } from "../../../components/common/SkeletonPrimitives";
-import { recipientService, transactionService, userDashboardService, walletService } from "../../../services/appServices";
+import { recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse } from "../../../services/appServices";
 import { NotificationCategory, RiskLevel, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
 import { StatusBadge } from "../../../components/common/StatusBadge";
 import type { PrivacySettings } from "../../../services/settingsService";
@@ -854,13 +854,112 @@ export function TransactionDetailsPage() {
   return <div className="admin-page"><PageSection title="Transaction Details"><dl className="detail-list wide"><dt>Hash</dt><dd>{tx.hash}</dd><dt>Wallet</dt><dd>{tx.wallet}</dd><dt>Recipient</dt><dd>{tx.recipient}</dd><dt>Risk</dt><dd><StatusBadge status={`${tx.risk} Risk`} /></dd><dt>Approval</dt><dd>{tx.approvalStatus}</dd><dt>Timeline</dt><dd>Submitted → Evaluated → Awaiting action</dd></dl></PageSection></div>;
 }
 
+const userRiskSettingsDefaults = {
+  value: 10000,
+  repeatCount: 3,
+  timeWindow: 24,
+};
+
+const riskParameterCodes = {
+  highValue: "HIGH_VALUE_TRANSACTION_THRESHOLD",
+  repeatedCount: "REPEATED_TRANSACTION_COUNT",
+  timeWindow: "REPEATED_ACTIVITY_WINDOW_HOURS",
+} as const;
+
+function readThresholdValue(thresholds: UserRiskThresholdResponse["thresholds"], parameterCode: string, key: "effectiveValue" | "systemDefaultValue" | "minValue" | "maxValue", fallback: number) {
+  const threshold = thresholds.find((item) => item.parameterCode === parameterCode);
+  const value = Number(threshold?.[key] ?? fallback);
+  return Number.isFinite(value) ? value : fallback;
+}
+
 export function UserRiskSettingsPage() {
-  const [min] = useState(1000);
-  const [max] = useState(50000);
-  const [value, setValue] = useState(10000);
-  const [repeatCount, setRepeatCount] = useState(3);
-  const [timeWindow, setTimeWindow] = useState(24);
-  const invalid = value < min || value > max;
+  const { user } = useAuth();
+  const [min, setMin] = useState(1000);
+  const [max, setMax] = useState(50000);
+  const [repeatMin, setRepeatMin] = useState(1);
+  const [repeatMax, setRepeatMax] = useState(20);
+  const [timeMin, setTimeMin] = useState(1);
+  const [timeMax, setTimeMax] = useState(720);
+  const [defaults, setDefaults] = useState(userRiskSettingsDefaults);
+  const [value, setValue] = useState(userRiskSettingsDefaults.value);
+  const [repeatCount, setRepeatCount] = useState(userRiskSettingsDefaults.repeatCount);
+  const [timeWindow, setTimeWindow] = useState(userRiskSettingsDefaults.timeWindow);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const invalid = value < min || value > max || repeatCount < repeatMin || repeatCount > repeatMax || timeWindow < timeMin || timeWindow > timeMax;
+
+  useEffect(() => {
+    if (!user?.id) {
+      setLoadError(true);
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    setLoading(true);
+    setLoadError(false);
+
+    userRiskSettingsService.getThresholds(user.id)
+      .then((result) => {
+        if (!active) return;
+
+        const nextDefaults = {
+          value: readThresholdValue(result.thresholds, riskParameterCodes.highValue, "systemDefaultValue", userRiskSettingsDefaults.value),
+          repeatCount: readThresholdValue(result.thresholds, riskParameterCodes.repeatedCount, "systemDefaultValue", userRiskSettingsDefaults.repeatCount),
+          timeWindow: readThresholdValue(result.thresholds, riskParameterCodes.timeWindow, "systemDefaultValue", userRiskSettingsDefaults.timeWindow),
+        };
+
+        setDefaults(nextDefaults);
+        setValue(readThresholdValue(result.thresholds, riskParameterCodes.highValue, "effectiveValue", nextDefaults.value));
+        setMin(readThresholdValue(result.thresholds, riskParameterCodes.highValue, "minValue", 1000));
+        setMax(readThresholdValue(result.thresholds, riskParameterCodes.highValue, "maxValue", 50000));
+        setRepeatCount(readThresholdValue(result.thresholds, riskParameterCodes.repeatedCount, "effectiveValue", nextDefaults.repeatCount));
+        setRepeatMin(readThresholdValue(result.thresholds, riskParameterCodes.repeatedCount, "minValue", 1));
+        setRepeatMax(readThresholdValue(result.thresholds, riskParameterCodes.repeatedCount, "maxValue", 20));
+        setTimeWindow(readThresholdValue(result.thresholds, riskParameterCodes.timeWindow, "effectiveValue", nextDefaults.timeWindow));
+        setTimeMin(readThresholdValue(result.thresholds, riskParameterCodes.timeWindow, "minValue", 1));
+        setTimeMax(readThresholdValue(result.thresholds, riskParameterCodes.timeWindow, "maxValue", 720));
+      })
+      .catch(() => {
+        if (active) setLoadError(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  async function saveRiskSettings() {
+    if (!user?.id || invalid || saving) return;
+    setSaving(true);
+    try {
+      await userRiskSettingsService.updateThresholds(user.id, [
+        { parameterCode: riskParameterCodes.highValue, thresholdValue: String(value) },
+        { parameterCode: riskParameterCodes.repeatedCount, thresholdValue: String(repeatCount) },
+        { parameterCode: riskParameterCodes.timeWindow, thresholdValue: String(timeWindow) },
+      ]);
+      setToast("Risk settings saved.");
+    } catch {
+      setToast("Unable to save risk settings.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function resetRiskSettings() {
+    setValue(defaults.value);
+    setRepeatCount(defaults.repeatCount);
+    setTimeWindow(defaults.timeWindow);
+  }
+
+  if (loadError) return <ErrorState title="Unable to load risk settings" />;
+  if (loading) return <LoadingSkeleton rows={6} />;
+
   return (
     <div className="user-risk-page">
       <section className="risk-intro panel">
@@ -876,19 +975,19 @@ export function UserRiskSettingsPage() {
         label="High-value threshold"
         value={value}
         suffix="USD"
-        minLabel="1,000 USD"
-        maxLabel="Max: 50,000 USD"
+        minLabel={`${min.toLocaleString()} USD`}
+        maxLabel={`Max: ${max.toLocaleString()} USD`}
         onChange={setValue}
       />
-      {invalid && <p className="risk-error">Value is outside allowed boundaries.</p>}
+      {invalid && <p className="risk-error">One or more values are outside allowed boundaries.</p>}
       <RiskSettingCard
         title="Repeated Transaction Frequency"
         description="Flag when this many similar transactions occur within the time window. Example: 3 means flag after the 3rd similar transaction."
         label="Repeated transaction count"
         value={repeatCount}
         suffix="tx"
-        minLabel="1 tx"
-        maxLabel="Max: 10 tx"
+        minLabel={`${repeatMin} tx`}
+        maxLabel={`Max: ${repeatMax} tx`}
         onChange={setRepeatCount}
       />
       <RiskSettingCard
@@ -897,8 +996,8 @@ export function UserRiskSettingsPage() {
         label="Activity time window"
         value={timeWindow}
         suffix="hrs"
-        minLabel="1 hrs"
-        maxLabel="Max: 168 hrs"
+        minLabel={`${timeMin} hrs`}
+        maxLabel={`Max: ${timeMax} hrs`}
         onChange={setTimeWindow}
       />
       <section className="risk-preview panel">
@@ -906,9 +1005,10 @@ export function UserRiskSettingsPage() {
         <p>Transactions over <strong>${value.toLocaleString()} USD</strong> will be classified as high-value. If <strong>{repeatCount} or more</strong> similar transactions occur within <strong>{timeWindow} hours</strong>, repeated activity will be flagged.</p>
       </section>
       <div className="risk-settings-actions">
-        <button className="submit-secondary" type="button" onClick={() => { setValue(10000); setRepeatCount(3); setTimeWindow(24); }}><RotateCcw size={16} /> Reset to Defaults</button>
-        <button className="submit-primary" type="button" disabled={invalid}><Save size={16} /> Save Changes</button>
+        <button className="submit-secondary" type="button" onClick={resetRiskSettings}><RotateCcw size={16} /> Reset to Defaults</button>
+        <button className="submit-primary" type="button" disabled={invalid || saving} onClick={() => void saveRiskSettings()}><Save size={16} /> {saving ? "Saving..." : "Save Changes"}</button>
       </div>
+      {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </div>
   );
 }
