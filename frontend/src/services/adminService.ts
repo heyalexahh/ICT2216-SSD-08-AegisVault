@@ -67,7 +67,53 @@ interface AdminUserSummaryApi {
   role: string;
   accountStatus: string;
   createdAt: string;
+  updatedAt: string;
   lastLoginAt: string | null;
+}
+
+// Renders timestamps as "MM DD YYYY HH:MM:SS" in Singapore time.
+function formatSgt(iso: string | null | undefined): string {
+  if (!iso) return "Never";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Singapore",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date).reduce<Record<string, string>>((acc, part) => {
+    acc[part.type] = part.value;
+    return acc;
+  }, {});
+  return `${parts.month} ${parts.day} ${parts.year} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
+
+// Session-local record of admin actions (reason included) so the details drawer can show what happened. The permanent, tamper-evident record is the audit log module — until that lands, this resets on page refresh.
+interface AdminActionLogEntry {
+  userId: string;
+  label: string;
+  reason: string;
+  at: string;
+}
+
+const sessionActionLog: AdminActionLogEntry[] = [];
+
+function recordAction(userId: string, label: string, reason: string) {
+  sessionActionLog.unshift({ userId, label, reason: reason.trim() || "not recorded", at: formatSgt(new Date().toISOString()) });
+}
+
+function historyFor(userId: string) {
+  return sessionActionLog
+    .filter((entry) => entry.userId === userId)
+    .map((entry) => ({ label: `${entry.label} — ${entry.reason}`, at: entry.at }));
+}
+
+function latestDisableReason(userId: string) {
+  return sessionActionLog.find((entry) => entry.userId === userId && entry.label.startsWith("Disabled"))?.reason;
 }
 
 function mapRole(role: string): Role {
@@ -90,17 +136,21 @@ function maskEmail(email: string): string {
 }
 
 function mapAdminUser(row: AdminUserSummaryApi): AdminUser {
+  const status = mapStatus(row.accountStatus);
   return {
     id: row.userId,
     displayName: row.displayName ?? row.email,
     maskedEmail: maskEmail(row.email),
     role: mapRole(row.role),
-    status: mapStatus(row.accountStatus),
+    status,
     failedLogins: 0,
-    lastLogin: row.lastLoginAt ?? "Never",
+    lastLogin: formatSgt(row.lastLoginAt),
     passwordResetRequired: false,
-    createdAt: row.createdAt,
+    createdAt: formatSgt(row.createdAt),
     activeSessions: 0,
+    disabledAt: status === AccountStatus.Disabled ? formatSgt(row.updatedAt) : undefined,
+    disabledReason: latestDisableReason(row.userId),
+    history: historyFor(row.userId),
   };
 }
 
@@ -263,7 +313,9 @@ export const adminService = {
 
   async disableUser(userId: string, request: AdminActionRequest): Promise<AdminUser> {
     if (!isTestEnv) {
-      return mapAdminUser(await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/disable`, { method: "POST" }));
+      const row = await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/disable`, { method: "POST" });
+      recordAction(userId, "Disabled (sessions revoked)", request.reason);
+      return mapAdminUser(row);
     }
     if (request.reason.toLowerCase().includes("fail")) throw new Error("Action failed.");
     const user = findUser(userId);
@@ -278,7 +330,9 @@ export const adminService = {
 
   async enableUser(userId: string, request: AdminActionRequest): Promise<AdminUser> {
     if (!isTestEnv) {
-      return mapAdminUser(await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/enable`, { method: "POST" }));
+      const row = await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/enable`, { method: "POST" });
+      recordAction(userId, "Enabled", request.reason);
+      return mapAdminUser(row);
     }
     if (request.reason.toLowerCase().includes("fail")) throw new Error("Action failed.");
     const user = findUser(userId);
@@ -292,7 +346,9 @@ export const adminService = {
 
   async unlockUser(userId: string, request: AdminActionRequest): Promise<AdminUser> {
     if (!isTestEnv) {
-      return mapAdminUser(await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/unlock`, { method: "POST" }));
+      const row = await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/unlock`, { method: "POST" });
+      recordAction(userId, "Unlocked", request.reason);
+      return mapAdminUser(row);
     }
     if (request.reason.toLowerCase().includes("fail")) throw new Error("Action failed.");
     const user = findUser(userId);
@@ -307,6 +363,7 @@ export const adminService = {
   async forcePasswordReset(userId: string, request: AdminActionRequest): Promise<AdminUser> {
     if (!isTestEnv) {
       await apiRequest<{ message: string }>(`/api/admin/users/${userId}/force-password-reset`, { method: "POST" });
+      recordAction(userId, "Password reset initiated", request.reason);
       const found = (await fetchMappedUsers()).find((item) => item.id === userId);
       if (!found) throw new Error("Account not found.");
       return found;

@@ -127,6 +127,7 @@ public class AdminController : ControllerBase
         account.Role,
         account.AccountStatus,
         account.CreatedAt,
+        account.UpdatedAt,
         account.LastLoginAt);
 }
 
@@ -137,4 +138,5 @@ public sealed record AdminUserSummaryResponse(
     UserRole Role,
     AccountStatus AccountStatus,
     DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
     DateTimeOffset? LastLoginAt);
