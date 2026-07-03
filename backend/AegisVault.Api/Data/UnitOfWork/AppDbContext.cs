@@ -312,6 +312,7 @@ public class AppDbContext : DbContext
             entity.Property(transaction => transaction.Amount).HasColumnName("amount").HasPrecision(20, 8);
             entity.Property(transaction => transaction.NetworkType).HasColumnName("network_type");
             entity.Property(transaction => transaction.TransactionHash).HasColumnName("transaction_hash").HasMaxLength(255);
+            entity.Property(transaction => transaction.RecipientAddress).HasColumnName("recipient_address").HasMaxLength(255);
             entity.Property(transaction => transaction.TransactionTimestamp).HasColumnName("transaction_timestamp");
             entity.Property(transaction => transaction.SourceType).HasColumnName("source_type");
             entity.Property(transaction => transaction.TransactionStatus).HasColumnName("transaction_status");

@@ -9,6 +9,7 @@ public class TransactionRecord
     public decimal Amount { get; set; }
     public NetworkType NetworkType { get; set; }
     public string? TransactionHash { get; set; }
+    public string? RecipientAddress { get; set; }
     public DateTimeOffset? TransactionTimestamp { get; set; }
     public TransactionSourceType SourceType { get; set; }
     public TransactionStatus TransactionStatus { get; set; }
