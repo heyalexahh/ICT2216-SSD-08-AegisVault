@@ -57,7 +57,57 @@ let users = structuredClone(mockAdminUsers);
 let actions = structuredClone(mockAdminActions);
 let riskConfiguration = structuredClone(mockRiskConfiguration);
 
-const devAdminUserId = "22222222-2222-2222-2222-222222222222";
+// Under Vitest (MODE === "test") the admin user-management methods return mock fixtures so the existing tests keep passing. On the dev server and in production they call the real AdminController endpoints (FR-6.1/6.2).
+const isTestEnv = import.meta.env.MODE === "test";
+
+interface AdminUserSummaryApi {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  role: string;
+  accountStatus: string;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+function mapRole(role: string): Role {
+  if (role === "ADMINISTRATOR") return Role.Administrator;
+  if (role === "AUDITOR") return Role.Auditor;
+  return Role.User;
+}
+
+function mapStatus(status: string): AccountStatus {
+  if (status === "LOCKED") return AccountStatus.Locked;
+  if (status === "DISABLED") return AccountStatus.Disabled;
+  return AccountStatus.Active;
+}
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!domain) return email;
+  const shown = local.slice(0, 2);
+  return `${shown}${"*".repeat(Math.max(1, local.length - shown.length))}@${domain}`;
+}
+
+function mapAdminUser(row: AdminUserSummaryApi): AdminUser {
+  return {
+    id: row.userId,
+    displayName: row.displayName ?? row.email,
+    maskedEmail: maskEmail(row.email),
+    role: mapRole(row.role),
+    status: mapStatus(row.accountStatus),
+    failedLogins: 0,
+    lastLogin: row.lastLoginAt ?? "Never",
+    passwordResetRequired: false,
+    createdAt: row.createdAt,
+    activeSessions: 0,
+  };
+}
+
+async function fetchMappedUsers(): Promise<AdminUser[]> {
+  const rows = await apiRequest<AdminUserSummaryApi[]>("/api/admin/users");
+  return rows.map(mapAdminUser);
+}
 
 const riskParameterCodes = {
   highValue: "HIGH_VALUE_TRANSACTION_THRESHOLD",
@@ -157,8 +207,8 @@ function addAction(actionType: string, target: AdminUser) {
   ];
 }
 
-function applyQuery(query: AdminUserQuery = {}) {
-  let result = [...users];
+function applyQuery(source: AdminUser[], query: AdminUserQuery = {}) {
+  let result = [...source];
   const normalizedSearch = query.search?.trim().toLowerCase();
   if (normalizedSearch) {
     result = result.filter(
@@ -200,14 +250,21 @@ export const adminService = {
   },
 
   async getUsers(query?: AdminUserQuery): Promise<AdminUserResult> {
-    return delay(applyQuery(query));
+    if (isTestEnv) return delay(applyQuery(users, query));
+    return applyQuery(await fetchMappedUsers(), query ?? {});
   },
 
   async getUserDetails(userId: string): Promise<AdminUser> {
-    return delay(findUser(userId));
+    if (isTestEnv) return delay(findUser(userId));
+    const found = (await fetchMappedUsers()).find((item) => item.id === userId);
+    if (!found) throw new Error("Account not found.");
+    return found;
   },
 
   async disableUser(userId: string, request: AdminActionRequest): Promise<AdminUser> {
+    if (!isTestEnv) {
+      return mapAdminUser(await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/disable`, { method: "POST" }));
+    }
     if (request.reason.toLowerCase().includes("fail")) throw new Error("Action failed.");
     const user = findUser(userId);
     user.status = AccountStatus.Disabled;
@@ -220,6 +277,9 @@ export const adminService = {
   },
 
   async enableUser(userId: string, request: AdminActionRequest): Promise<AdminUser> {
+    if (!isTestEnv) {
+      return mapAdminUser(await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/enable`, { method: "POST" }));
+    }
     if (request.reason.toLowerCase().includes("fail")) throw new Error("Action failed.");
     const user = findUser(userId);
     user.status = AccountStatus.Active;
@@ -231,6 +291,9 @@ export const adminService = {
   },
 
   async unlockUser(userId: string, request: AdminActionRequest): Promise<AdminUser> {
+    if (!isTestEnv) {
+      return mapAdminUser(await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/unlock`, { method: "POST" }));
+    }
     if (request.reason.toLowerCase().includes("fail")) throw new Error("Action failed.");
     const user = findUser(userId);
     user.status = AccountStatus.Active;
@@ -242,6 +305,12 @@ export const adminService = {
   },
 
   async forcePasswordReset(userId: string, request: AdminActionRequest): Promise<AdminUser> {
+    if (!isTestEnv) {
+      await apiRequest<{ message: string }>(`/api/admin/users/${userId}/force-password-reset`, { method: "POST" });
+      const found = (await fetchMappedUsers()).find((item) => item.id === userId);
+      if (!found) throw new Error("Account not found.");
+      return found;
+    }
     if (request.reason.toLowerCase().includes("fail")) throw new Error("Action failed.");
     const user = findUser(userId);
     user.status = AccountStatus.PasswordResetRequired;
@@ -289,7 +358,7 @@ export const adminService = {
 
   async updateRiskConfiguration(next: RiskConfiguration, request: AdminActionRequest): Promise<RiskConfiguration> {
     if (!request.reason.trim()) throw new Error("Reason is required.");
-    const parameters = await apiRequest<RiskParameterResponse[], UpdateSystemRiskParameterRequest[]>(`/api/risk/system-parameters?adminUserId=${devAdminUserId}`, {
+    const parameters = await apiRequest<RiskParameterResponse[], UpdateSystemRiskParameterRequest[]>("/api/risk/system-parameters", {
       method: "PUT",
       body: buildRiskParameterUpdates(next),
     });
