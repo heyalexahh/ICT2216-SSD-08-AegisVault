@@ -22,6 +22,13 @@ public class UserAccountMapper : IUserAccountMapper
             .FirstOrDefaultAsync(u => u.Email == username);
     }
 
+    public async Task<UserAccount?> FindByIdAsync(Guid userId)
+    {
+        return await _context.UserAccounts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.UserId == userId);
+    }
+
     // --- Implementation of iUserAccountWriteMapper ---
     public async Task<bool> InsertAsync(UserAccount user)
     {

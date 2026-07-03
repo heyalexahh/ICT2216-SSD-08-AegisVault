@@ -14,12 +14,6 @@ public class UserCredentialMapper : IUserCredentialMapper
         _context = context;
     }
 
-    public async Task InsertUserCredentialAsync(UserCredentials credential)
-    {
-        await _context.UserCredentials.AddAsync(credential);
-        await _context.SaveChangesAsync();
-    }
-
     public async Task<UserCredentials?> FindCredentialByUserIdAsync(Guid userId)
     {
         return await _context.UserCredentials
@@ -49,6 +43,18 @@ public class UserCredentialMapper : IUserCredentialMapper
         {
             credential.TotpSecretEncrypted = totpSecretEncrypted;
             credential.TotpRotatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+        }
+    }
+
+    public async Task SetTotpEnabledAsync(Guid userId, bool enabled)
+    {
+        var credential = await _context.UserCredentials
+            .FirstOrDefaultAsync(c => c.UserId == userId);
+
+        if (credential != null)
+        {
+            credential.TotpEnabled = enabled;
             await _context.SaveChangesAsync();
         }
     }

@@ -86,14 +86,13 @@ namespace AegisVault.Api.Services.App
                 return new LoginResult(false, "Invalid email or password.");
             }
 
-            // 5. Successful Login - Reset all counters
+            // 5. Successful Login — reset lockout state and any existing rate-limit counters.
+            // ResetCounterAsync is a no-op if the counter row doesn't exist yet (first successful
+            // login has nothing to reset), so we don't need to persist fresh zero-count rows here.
             await _credentialMapper.UpdateFailedLoginCountAsync(user.UserId, 0);
             await _credentialMapper.UpdateLockedUntilAsync(user.UserId, null);
-
-            ipRateLimit.AttemptCount = 0;
-            userRateLimit.AttemptCount = 0;
-            await _rateLimitMapper.InsertOrUpdateAsync(ipRateLimit);
-            await _rateLimitMapper.InsertOrUpdateAsync(userRateLimit);
+            await _rateLimitMapper.ResetCounterAsync(ipRateLimit.RateLimitCounterId);
+            await _rateLimitMapper.ResetCounterAsync(userRateLimit.RateLimitCounterId);
 
             return new LoginResult(true, "Authentication successful.", user.UserId);
         }
@@ -101,44 +100,58 @@ namespace AegisVault.Api.Services.App
         public async Task<bool> VerifyTotpAsync(Guid userId, string totpCode)
         {
             var credentials = await _credentialMapper.FindCredentialByUserIdAsync(userId);
-            if (credentials == null || !credentials.TotpEnabled || string.IsNullOrEmpty(credentials.TotpSecretEncrypted))
+            if (credentials == null || string.IsNullOrEmpty(credentials.TotpSecretEncrypted))
             {
                 return false;
             }
 
             try
             {
-                // Decrypt the stored TOTP secret
                 string decryptedSecretBase32 = _totpProtector.Unprotect(credentials.TotpSecretEncrypted);
                 byte[] secretKeyBytes = Base32Encoding.ToBytes(decryptedSecretBase32);
 
-                // Verify the code
                 var totp = new Totp(secretKeyBytes);
-                return totp.VerifyTotp(totpCode, out _);
+                bool ok = totp.VerifyTotp(totpCode, out _);
+                if (!ok) return false;
+
+                // First successful verification completes setup — flip the enabled flag.
+                if (!credentials.TotpEnabled)
+                {
+                    await _credentialMapper.SetTotpEnabledAsync(userId, true);
+                }
+                return true;
             }
             catch
             {
-                return false; // Decryption failure or invalid code format
+                return false;
             }
         }
 
+        // Idempotent: if setup is in progress (secret stored, TotpEnabled=false), replay the same
+        // secret so page refreshes don't invalidate the authenticator. Refuse if already enabled —
+        // resetting TOTP is a separate, security-sensitive operation.
         public async Task<string> EnableTotpAsync(Guid userId)
         {
             var credentials = await _credentialMapper.FindCredentialByUserIdAsync(userId);
             if (credentials == null) throw new InvalidOperationException("User credentials not found.");
 
-            // Generate a random 160-bit secret (standard for TOTP)
+            if (credentials.TotpEnabled)
+            {
+                throw new InvalidOperationException("Two-factor authentication is already enabled.");
+            }
+
+            if (!string.IsNullOrEmpty(credentials.TotpSecretEncrypted))
+            {
+                return _totpProtector.Unprotect(credentials.TotpSecretEncrypted);
+            }
+
             byte[] secretKeyBytes = KeyGeneration.GenerateRandomKey(20);
             string base32Secret = Base32Encoding.ToString(secretKeyBytes);
-
-            // Encrypt before storing in the database
             string encryptedSecret = _totpProtector.Protect(base32Secret);
-            credentials.TotpSecretEncrypted = encryptedSecret;
-            credentials.TotpEnabled = true;
 
             await _credentialMapper.UpdateTotpSecretAsync(userId, encryptedSecret);
 
-            return base32Secret; // Return the decrypted secret so the frontend can show a QR code
+            return base32Secret;
         }
 
         public async Task<bool> ChangePasswordAsync(Guid userId, string oldPassword, string newPassword)

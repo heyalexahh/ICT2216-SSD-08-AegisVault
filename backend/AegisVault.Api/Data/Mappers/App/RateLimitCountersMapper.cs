@@ -31,7 +31,9 @@ public class RateLimitCountersMapper : IRateLimitCountersMapper
         }
         else
         {
-            _context.RateLimitCounters.Update(counters);
+            // existing is already tracked; copy the incoming values onto it rather than
+            // attaching a second instance with the same PK (which throws).
+            _context.Entry(existing).CurrentValues.SetValues(counters);
         }
         await _context.SaveChangesAsync();
     }
