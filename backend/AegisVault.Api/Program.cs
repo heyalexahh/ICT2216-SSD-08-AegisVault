@@ -98,6 +98,9 @@ builder.Services.AddScoped<UserAccountControl>();
 builder.Services.AddScoped<UserSessionControl>();
 builder.Services.AddScoped<ReauthenticationControl>();
 
+// Admin account management (FR-6.1 / FR-6.2).
+builder.Services.AddScoped<AdminUserManagementControl>();
+
 // Auth Mappers.
 builder.Services.AddScoped<IUserAccountMapper, UserAccountMapper>();
 builder.Services.AddScoped<IUserCredentialMapper, UserCredentialMapper>();
