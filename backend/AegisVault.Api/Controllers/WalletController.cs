@@ -1,9 +1,13 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using AegisVault.Api.Domain.Controls;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AegisVault.Api.Controllers;
 
 [ApiController]
+[Authorize]
 public class WalletController : ControllerBase
 {
     private readonly WalletControl walletControl;
@@ -25,9 +29,11 @@ public class WalletController : ControllerBase
         [FromBody] CreateWalletProfileRequest request,
         CancellationToken cancellationToken)
     {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
         try
         {
-            return Ok(await walletControl.CreateWalletProfileAsync(request, cancellationToken));
+            return Ok(await walletControl.CreateWalletProfileAsync(userId.Value, request, cancellationToken));
         }
         catch (InvalidOperationException ex)
         {
@@ -41,11 +47,12 @@ public class WalletController : ControllerBase
 
     [HttpGet("/api/wallets")]
     public async Task<ActionResult<IReadOnlyList<WalletProfileResponse>>> GetWalletProfiles(
-        [FromQuery] Guid userId,
         [FromQuery] bool includeInactive,
         CancellationToken cancellationToken)
     {
-        return Ok(await walletControl.GetWalletProfilesAsync(userId, includeInactive, cancellationToken));
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
+        return Ok(await walletControl.GetWalletProfilesAsync(userId.Value, includeInactive, cancellationToken));
     }
 
     [HttpGet("/api/wallets/{walletId:guid}")]
@@ -53,9 +60,11 @@ public class WalletController : ControllerBase
         Guid walletId,
         CancellationToken cancellationToken)
     {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
         try
         {
-            return Ok(await walletControl.GetWalletProfileAsync(walletId, cancellationToken));
+            return Ok(await walletControl.GetWalletProfileAsync(userId.Value, walletId, cancellationToken));
         }
         catch (KeyNotFoundException ex)
         {
@@ -69,9 +78,11 @@ public class WalletController : ControllerBase
         [FromBody] UpdateWalletProfileRequest request,
         CancellationToken cancellationToken)
     {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
         try
         {
-            return Ok(await walletControl.EditWalletProfileAsync(walletId, request, cancellationToken));
+            return Ok(await walletControl.EditWalletProfileAsync(userId.Value, walletId, request, cancellationToken));
         }
         catch (InvalidOperationException ex)
         {
@@ -88,9 +99,11 @@ public class WalletController : ControllerBase
         Guid walletId,
         CancellationToken cancellationToken)
     {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
         try
         {
-            return Ok(await walletControl.DeactivateWalletProfileAsync(walletId, cancellationToken));
+            return Ok(await walletControl.DeactivateWalletProfileAsync(userId.Value, walletId, cancellationToken));
         }
         catch (KeyNotFoundException ex)
         {
@@ -103,9 +116,11 @@ public class WalletController : ControllerBase
         Guid walletId,
         CancellationToken cancellationToken)
     {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
         try
         {
-            return Ok(await walletVerificationControl.CreateChallengeAsync(walletId, cancellationToken));
+            return Ok(await walletVerificationControl.CreateChallengeAsync(userId.Value, walletId, cancellationToken));
         }
         catch (InvalidOperationException ex)
         {
@@ -123,9 +138,11 @@ public class WalletController : ControllerBase
         [FromBody] VerifyWalletChallengeRequest request,
         CancellationToken cancellationToken)
     {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
         try
         {
-            return Ok(await walletVerificationControl.VerifyChallengeAsync(walletId, request, cancellationToken));
+            return Ok(await walletVerificationControl.VerifyChallengeAsync(userId.Value, walletId, request, cancellationToken));
         }
         catch (InvalidOperationException ex)
         {
@@ -143,9 +160,15 @@ public class WalletController : ControllerBase
         [FromBody] CreateImportBatchRequest request,
         CancellationToken cancellationToken)
     {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
         try
         {
-            return Ok(await blockExplorerImportControl.CreateImportBatchAsync(walletId, request, cancellationToken));
+            return Ok(await blockExplorerImportControl.CreateImportBatchAsync(userId.Value, walletId, request, cancellationToken));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
         }
         catch (KeyNotFoundException ex)
         {
@@ -158,13 +181,22 @@ public class WalletController : ControllerBase
         Guid walletId,
         CancellationToken cancellationToken)
     {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
         try
         {
-            return Ok(await blockExplorerImportControl.GetImportBatchesAsync(walletId, cancellationToken));
+            return Ok(await blockExplorerImportControl.GetImportBatchesAsync(userId.Value, walletId, cancellationToken));
         }
         catch (KeyNotFoundException ex)
         {
             return NotFound(new { error = ex.Message });
         }
+    }
+
+    private Guid? GetUserId()
+    {
+        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        return Guid.TryParse(claim, out var userId) ? userId : null;
     }
 }

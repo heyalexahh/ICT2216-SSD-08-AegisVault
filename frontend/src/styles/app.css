@@ -2010,6 +2010,16 @@ progress {
   padding: 18px;
 }
 
+/* Deactivated (soft-deleted) wallets stay visible but read as muted. The address code and
+   status badge keep full opacity so the wallet is still identifiable. */
+.wallet-profile-card.is-inactive {
+  opacity: 0.6;
+}
+
+.wallet-table-panel tr.is-inactive {
+  opacity: 0.6;
+}
+
 .wallet-card-head,
 .wallet-card-meta {
   display: flex;

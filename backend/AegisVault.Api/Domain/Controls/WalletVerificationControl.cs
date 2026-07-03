@@ -22,10 +22,9 @@ public class WalletVerificationControl
         this.walletProfileMapper = walletProfileMapper;
     }
 
-    public async Task<WalletChallengeResponse> CreateChallengeAsync(Guid walletProfileId, CancellationToken cancellationToken)
+    public async Task<WalletChallengeResponse> CreateChallengeAsync(Guid userId, Guid walletProfileId, CancellationToken cancellationToken)
     {
-        var wallet = await walletProfileMapper.GetByIdAsync(walletProfileId, cancellationToken)
-            ?? throw new KeyNotFoundException("Wallet profile not found.");
+        var wallet = await GetOwnedWalletOrThrowAsync(userId, walletProfileId, cancellationToken);
 
         if (!wallet.IsActive)
         {
@@ -57,12 +56,12 @@ public class WalletVerificationControl
     }
 
     public async Task<WalletVerificationResponse> VerifyChallengeAsync(
+        Guid userId,
         Guid walletProfileId,
         VerifyWalletChallengeRequest request,
         CancellationToken cancellationToken)
     {
-        var wallet = await walletProfileMapper.GetByIdAsync(walletProfileId, cancellationToken)
-            ?? throw new KeyNotFoundException("Wallet profile not found.");
+        var wallet = await GetOwnedWalletOrThrowAsync(userId, walletProfileId, cancellationToken);
 
         var challenge = await walletVerificationMapper.GetLatestPendingAsync(walletProfileId, cancellationToken)
             ?? throw new InvalidOperationException("No pending verification challenge for this wallet. Request a new challenge.");
@@ -97,17 +96,31 @@ public class WalletVerificationControl
             challenge.Status = ChallengeStatus.VERIFIED;
             challenge.VerifiedAt = now;
             wallet.OwnershipStatus = WalletOwnershipStatus.VERIFIED;
+            wallet.UpdatedAt = now;
         }
         else
         {
+            // A bad/mismatched signature fails only this challenge row. The wallet's ownership
+            // status is left untouched so it stays retryable — the user can request a fresh
+            // challenge and verify again. One wrong signature (e.g. signing from the wrong
+            // account) must not brand the wallet itself as FAILED.
             challenge.Status = ChallengeStatus.FAILED;
-            wallet.OwnershipStatus = WalletOwnershipStatus.FAILED;
         }
 
-        wallet.UpdatedAt = now;
         await walletVerificationMapper.SaveChangesAsync(cancellationToken);
 
         return new WalletVerificationResponse(wallet.WalletProfileId, wallet.OwnershipStatus, challenge.Status, challenge.VerifiedAt);
+    }
+
+    private async Task<WalletProfile> GetOwnedWalletOrThrowAsync(Guid userId, Guid walletProfileId, CancellationToken cancellationToken)
+    {
+        var wallet = await walletProfileMapper.GetByIdAsync(walletProfileId, cancellationToken);
+        if (wallet is null || wallet.UserId != userId)
+        {
+            throw new KeyNotFoundException("Wallet profile not found.");
+        }
+
+        return wallet;
     }
 
     private static string? RecoverSigner(string message, string signature)

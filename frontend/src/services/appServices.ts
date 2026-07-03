@@ -172,18 +172,21 @@ function toTrustedRecipient(recipient: TrustedRecipientApi): TrustedRecipient {
 // the caller — no hardcoded user. Once real auth issues a JWT, the backend can
 // derive the user from the token and the userId argument can be dropped.
 export const walletService = {
-  getWallets(userId: string): Promise<WalletProfile[]> {
+  getWallets(): Promise<WalletProfile[]> {
     if (isTestEnv) return delay(wallets);
-    return apiRequest<WalletProfileApi[]>(`/api/wallets?userId=${encodeURIComponent(userId)}`).then((rows) => rows.map(toWalletProfile));
+    // Include deactivated wallets so the UI can show them (greyed/badged). Deactivation is a
+    // soft delete — the wallet stays visible and its history stays reachable; only active-only
+    // actions (import, re-verify) are blocked. Status filtering happens client-side.
+    return apiRequest<WalletProfileApi[]>("/api/wallets?includeInactive=true").then((rows) => rows.map(toWalletProfile));
   },
   getWallet(walletId: string): Promise<WalletProfile> {
     if (isTestEnv) return delay(wallets.find((wallet) => wallet.id === walletId) ?? wallets[0]);
     return apiRequest<WalletProfileApi>(`/api/wallets/${walletId}`).then(toWalletProfile);
   },
-  createWallet(userId: string, input: NewWalletInput): Promise<WalletProfile> {
-    return apiRequest<WalletProfileApi, NewWalletInput & { userId: string }>("/api/wallets", {
+  createWallet(input: NewWalletInput): Promise<WalletProfile> {
+    return apiRequest<WalletProfileApi, NewWalletInput>("/api/wallets", {
       method: "POST",
-      body: { userId, ...input },
+      body: input,
     }).then(toWalletProfile);
   },
   updateWallet(walletId: string, input: EditWalletInput): Promise<WalletProfile> {
@@ -213,14 +216,14 @@ export const walletService = {
 };
 
 export const recipientService = {
-  getRecipients(userId: string): Promise<TrustedRecipient[]> {
+  getRecipients(): Promise<TrustedRecipient[]> {
     if (isTestEnv) return delay(recipients);
-    return apiRequest<TrustedRecipientApi[]>(`/api/recipients?userId=${encodeURIComponent(userId)}`).then((rows) => rows.map(toTrustedRecipient));
+    return apiRequest<TrustedRecipientApi[]>("/api/recipients").then((rows) => rows.map(toTrustedRecipient));
   },
-  addRecipient(userId: string, input: NewRecipientInput): Promise<TrustedRecipient> {
-    return apiRequest<TrustedRecipientApi, NewRecipientInput & { userId: string }>("/api/recipients", {
+  addRecipient(input: NewRecipientInput): Promise<TrustedRecipient> {
+    return apiRequest<TrustedRecipientApi, NewRecipientInput>("/api/recipients", {
       method: "POST",
-      body: { userId, ...input },
+      body: input,
     }).then(toTrustedRecipient);
   },
   updateRecipient(recipientId: string, input: EditRecipientInput): Promise<TrustedRecipient> {
