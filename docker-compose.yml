@@ -31,6 +31,15 @@ services:
       ASPNETCORE_HTTP_PORTS: "5000"
       ConnectionStrings__AppDb: "Host=db-app;Port=5432;Database=aegisvault;Username=aegis;Password=${APP_DB_PASSWORD:-devpassword}"
       ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit;Password=${AUDIT_DB_PASSWORD:-devauditpassword}"
+      Email__Host: "${SMTP_HOST:-}"
+      Email__Port: "${SMTP_PORT:-587}"
+      Email__Username: "${SMTP_USERNAME:-}"
+      Email__Password: "${SMTP_PASSWORD:-}"
+      Email__FromAddress: "${SMTP_FROM_ADDRESS:-}"
+      Email__FromName: "${SMTP_FROM_NAME:-AegisVault}"
+    volumes:
+      # Persist Data Protection keys across rebuilds so encrypted TOTP secrets stay decryptable.
+      - dp_keys:/var/aegis/dp-keys
     networks:
       aegis:
         ipv4_address: 10.88.10.3
@@ -102,3 +111,4 @@ networks:
 volumes:
   app_db_data:
   audit_db_data:
+  dp_keys:

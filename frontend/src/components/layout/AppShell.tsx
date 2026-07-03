@@ -154,8 +154,8 @@ export function AppShell({ role }: { role: Role }) {
           <button
             className="sign-out"
             type="button"
-            onClick={() => {
-              logout();
+            onClick={async () => {
+              await logout();
               navigate("/login", { replace: true });
             }}
           >
