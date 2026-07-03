@@ -125,6 +125,7 @@ function mapRole(role: string): Role {
 function mapStatus(status: string): AccountStatus {
   if (status === "LOCKED") return AccountStatus.Locked;
   if (status === "DISABLED") return AccountStatus.Disabled;
+  if (status === "PENDING_VERIFICATION") return AccountStatus.PendingVerification;
   return AccountStatus.Active;
 }
 

@@ -47,12 +47,14 @@ public class AdminUserManagementControl
     }
 
     // FR-6.2 — re-enable an account. Leaves sessions and lockout state alone (unlock
-    // handles the lockout side).
+    // handles the lockout side). Restores PENDING_VERIFICATION instead of ACTIVE when the
+    // user never completed TOTP verification, so an admin disable/enable cycle cannot
+    // launder an unverified account into a verified one (SFR-1.4).
     public async Task<UserAccount> EnableAccountAsync(Guid targetUserId, Guid actingAdminId)
     {
         var target = await GetManageableUserAsync(targetUserId);
 
-        target.AccountStatus = AccountStatus.ACTIVE;
+        target.AccountStatus = await RestoredStatusAsync(targetUserId);
         target.UpdatedAt = DateTimeOffset.UtcNow;
         await _userAccountMapper.UpdateAsync(target);
 
@@ -68,7 +70,7 @@ public class AdminUserManagementControl
 
         if (target.AccountStatus == AccountStatus.LOCKED)
         {
-            target.AccountStatus = AccountStatus.ACTIVE;
+            target.AccountStatus = await RestoredStatusAsync(targetUserId);
             target.UpdatedAt = DateTimeOffset.UtcNow;
             await _userAccountMapper.UpdateAsync(target);
         }
@@ -77,6 +79,14 @@ public class AdminUserManagementControl
         await _credentialMapper.UpdateFailedLoginCountAsync(targetUserId, 0);
 
         return target;
+    }
+
+    // The status an account should return to when re-enabled or unlocked. ACTIVE only if the
+    // user has a verified TOTP factor, otherwise back to PENDING_VERIFICATION (SFR-1.4).
+    private async Task<AccountStatus> RestoredStatusAsync(Guid targetUserId)
+    {
+        var credentials = await _credentialMapper.FindCredentialByUserIdAsync(targetUserId);
+        return credentials?.TotpEnabled == true ? AccountStatus.ACTIVE : AccountStatus.PENDING_VERIFICATION;
     }
 
     // Fetches the target and enforces the USER-only rule. Public because the controller

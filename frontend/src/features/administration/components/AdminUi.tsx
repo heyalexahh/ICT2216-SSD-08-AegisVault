@@ -125,6 +125,7 @@ export function FilterBar({
         <option>{AccountStatus.Locked}</option>
         <option>{AccountStatus.Disabled}</option>
         <option>{AccountStatus.PasswordResetRequired}</option>
+        <option>{AccountStatus.PendingVerification}</option>
       </select>
       <select aria-label="Role filter" value={role} onChange={(event) => onRole(event.target.value)}>
         <option>All</option>

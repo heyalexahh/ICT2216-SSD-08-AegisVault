@@ -31,6 +31,18 @@ public class AdminUserManagementControlTests
         return account;
     }
 
+    private void SeedCredentials(Guid userId, bool totpEnabled, int failedLoginCount = 0, DateTimeOffset? lockedUntil = null)
+    {
+        _credentials.Seed(new UserCredentials
+        {
+            CredentialId = Guid.NewGuid(),
+            UserId = userId,
+            TotpEnabled = totpEnabled,
+            FailedLoginCount = failedLoginCount,
+            LockedUntil = lockedUntil,
+        });
+    }
+
     [Fact]
     public async Task ListUsersAsync_ReturnsAllSeededUsers()
     {
@@ -88,6 +100,7 @@ public class AdminUserManagementControlTests
     public async Task EnableAccountAsync_TargetIsUser_SetsActive_DoesNotTouchSessions()
     {
         var user = SeedAccount(UserRole.USER, AccountStatus.DISABLED);
+        SeedCredentials(user.UserId, totpEnabled: true);
         _sessions.Seed(new UserSession { SessionId = Guid.NewGuid(), UserId = user.UserId });
 
         var result = await CreateControl().EnableAccountAsync(user.UserId, AdminId);
@@ -97,16 +110,21 @@ public class AdminUserManagementControlTests
     }
 
     [Fact]
+    public async Task EnableAccountAsync_TotpNeverVerified_RestoresPendingVerificationNotActive()
+    {
+        var user = SeedAccount(UserRole.USER, AccountStatus.DISABLED);
+        SeedCredentials(user.UserId, totpEnabled: false);
+
+        var result = await CreateControl().EnableAccountAsync(user.UserId, AdminId);
+
+        Assert.Equal(AccountStatus.PENDING_VERIFICATION, result.AccountStatus);
+    }
+
+    [Fact]
     public async Task UnlockAccountAsync_TargetIsUser_ClearsLockoutAndRestoresActive()
     {
         var user = SeedAccount(UserRole.USER, AccountStatus.LOCKED);
-        _credentials.Seed(new UserCredentials
-        {
-            CredentialId = Guid.NewGuid(),
-            UserId = user.UserId,
-            FailedLoginCount = 5,
-            LockedUntil = DateTimeOffset.UtcNow.AddMinutes(15),
-        });
+        SeedCredentials(user.UserId, totpEnabled: true, failedLoginCount: 5, lockedUntil: DateTimeOffset.UtcNow.AddMinutes(15));
 
         var result = await CreateControl().UnlockAccountAsync(user.UserId, AdminId);
 
@@ -114,6 +132,18 @@ public class AdminUserManagementControlTests
         var credentials = _credentials.Get(user.UserId)!;
         Assert.Null(credentials.LockedUntil);
         Assert.Equal(0, credentials.FailedLoginCount);
+    }
+
+    [Fact]
+    public async Task UnlockAccountAsync_TotpNeverVerified_RestoresPendingVerificationNotActive()
+    {
+        var user = SeedAccount(UserRole.USER, AccountStatus.LOCKED);
+        SeedCredentials(user.UserId, totpEnabled: false, failedLoginCount: 5);
+
+        var result = await CreateControl().UnlockAccountAsync(user.UserId, AdminId);
+
+        Assert.Equal(AccountStatus.PENDING_VERIFICATION, result.AccountStatus);
+        Assert.Equal(0, _credentials.Get(user.UserId)!.FailedLoginCount);
     }
 
     [Fact]

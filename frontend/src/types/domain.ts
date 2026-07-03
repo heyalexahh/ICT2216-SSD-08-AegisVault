@@ -9,6 +9,7 @@ export enum AccountStatus {
   Locked = "Locked",
   Disabled = "Disabled",
   PasswordResetRequired = "Password reset required",
+  PendingVerification = "Pending verification",
 }
 
 export enum RiskLevel {
