@@ -92,8 +92,8 @@ public class AppDbContext : DbContext
             entity.Property(user => user.UserId).HasColumnName("user_id");
             entity.Property(user => user.Email).HasColumnName("email").HasMaxLength(255);
             entity.Property(user => user.DisplayName).HasColumnName("display_name").HasMaxLength(255);
-            entity.Property(user => user.Role).HasColumnName("role").HasColumnType("users.user_role");
-            entity.Property(user => user.AccountStatus).HasColumnName("account_status").HasColumnType("users.account_status");
+            entity.Property(user => user.Role).HasColumnName("role");
+            entity.Property(user => user.AccountStatus).HasColumnName("account_status");
             entity.Property(user => user.CreatedAt).HasColumnName("created_at");
             entity.Property(user => user.UpdatedAt).HasColumnName("updated_at");
             entity.Property(user => user.LastLoginAt).HasColumnName("last_login_at");
@@ -134,7 +134,7 @@ public class AppDbContext : DbContext
             entity.Property(session => session.UserId).HasColumnName("user_id");
             entity.Property(session => session.JwtId).HasColumnName("jwt_id").HasMaxLength(255);
             entity.Property(session => session.TokenHash).HasColumnName("token_hash").HasMaxLength(255);
-            entity.Property(session => session.ClientType).HasColumnName("client_type").HasColumnType("users.client_type");
+            entity.Property(session => session.ClientType).HasColumnName("client_type");
             entity.Property(session => session.IpAddress).HasColumnName("ip_address");
             entity.Property(session => session.UserAgent).HasColumnName("user_agent").HasMaxLength(500);
             entity.Property(session => session.IssuedAt).HasColumnName("issued_at");
@@ -153,7 +153,7 @@ public class AppDbContext : DbContext
             entity.HasKey(code => code.RecoveryCodeId);
             entity.Property(code => code.RecoveryCodeId).HasColumnName("recovery_code_id");
             entity.Property(code => code.UserId).HasColumnName("user_id");
-            entity.Property(code => code.CodeType).HasColumnName("code_type").HasColumnType("users.recovery_code_type");
+            entity.Property(code => code.CodeType).HasColumnName("code_type");
             entity.Property(code => code.CodeHash).HasColumnName("code_hash").HasMaxLength(255);
             entity.Property(code => code.ExpiresAt).HasColumnName("expires_at");
             entity.Property(code => code.ConsumedAt).HasColumnName("consumed_at");
@@ -170,9 +170,9 @@ public class AppDbContext : DbContext
             entity.HasKey(counter => counter.RateLimitCounterId);
             entity.Property(counter => counter.RateLimitCounterId).HasColumnName("rate_limit_counter_id");
             entity.Property(counter => counter.UserId).HasColumnName("user_id");
-            entity.Property(counter => counter.ScopeType).HasColumnName("scope_type").HasColumnType("users.scope_type");
+            entity.Property(counter => counter.ScopeType).HasColumnName("scope_type");
             entity.Property(counter => counter.ScopeKey).HasColumnName("scope_key").HasMaxLength(255);
-            entity.Property(counter => counter.ActionType).HasColumnName("action_type").HasColumnType("users.action_type");
+            entity.Property(counter => counter.ActionType).HasColumnName("action_type");
             entity.Property(counter => counter.AttemptCount).HasColumnName("attempt_count");
             entity.Property(counter => counter.WindowStartAt).HasColumnName("window_start_at");
             entity.Property(counter => counter.ExpiresAt).HasColumnName("expires_at");
@@ -254,7 +254,7 @@ public class AppDbContext : DbContext
             entity.Property(parameter => parameter.DefaultValue).HasColumnName("default_value").HasMaxLength(255);
             entity.Property(parameter => parameter.MinValue).HasColumnName("min_value").HasMaxLength(255);
             entity.Property(parameter => parameter.MaxValue).HasColumnName("max_value").HasMaxLength(255);
-            entity.Property(parameter => parameter.DataType).HasColumnName("data_type").HasColumnType("users.risk_parameter_data_type");
+            entity.Property(parameter => parameter.DataType).HasColumnName("data_type");
             entity.Property(parameter => parameter.UpdatedByAdminId).HasColumnName("updated_by_admin_id");
             entity.Property(parameter => parameter.UpdatedAt).HasColumnName("updated_at");
             entity.HasIndex(parameter => parameter.ParameterCode).IsUnique();
@@ -335,7 +335,7 @@ public class AppDbContext : DbContext
             entity.Property(rule => rule.RuleCode).HasColumnName("rule_code").HasMaxLength(100);
             entity.Property(rule => rule.RuleName).HasColumnName("rule_name").HasMaxLength(255);
             entity.Property(rule => rule.RuleDescription).HasColumnName("rule_description");
-            entity.Property(rule => rule.DefaultSeverity).HasColumnName("default_severity").HasColumnType("users.severity_level");
+            entity.Property(rule => rule.DefaultSeverity).HasColumnName("default_severity");
             entity.Property(rule => rule.IsEnabled).HasColumnName("is_enabled");
             entity.Property(rule => rule.CreatedAt).HasColumnName("created_at");
             entity.Property(rule => rule.UpdatedAt).HasColumnName("updated_at");
@@ -351,7 +351,7 @@ public class AppDbContext : DbContext
             entity.HasKey(evaluation => evaluation.RiskEvaluationId);
             entity.Property(evaluation => evaluation.RiskEvaluationId).HasColumnName("risk_evaluation_id");
             entity.Property(evaluation => evaluation.TransactionId).HasColumnName("transaction_id");
-            entity.Property(evaluation => evaluation.RiskLevel).HasColumnName("risk_level").HasColumnType("users.risk_level");
+            entity.Property(evaluation => evaluation.RiskLevel).HasColumnName("risk_level");
             entity.Property(evaluation => evaluation.RiskScore).HasColumnName("risk_score").HasPrecision(10, 2);
             entity.Property(evaluation => evaluation.RuleVersion).HasColumnName("rule_version").HasMaxLength(100);
             entity.Property(evaluation => evaluation.ReasonSummary).HasColumnName("reason_summary");
@@ -389,8 +389,8 @@ public class AppDbContext : DbContext
             entity.Property(challenge => challenge.UserId).HasColumnName("user_id");
             entity.Property(challenge => challenge.TransactionId).HasColumnName("transaction_id");
             entity.Property(challenge => challenge.ChallengeTokenHash).HasColumnName("challenge_token_hash").HasMaxLength(255);
-            entity.Property(challenge => challenge.Purpose).HasColumnName("purpose").HasColumnType("users.reauth_purpose");
-            entity.Property(challenge => challenge.Status).HasColumnName("status").HasColumnType("users.challenge_status");
+            entity.Property(challenge => challenge.Purpose).HasColumnName("purpose");
+            entity.Property(challenge => challenge.Status).HasColumnName("status");
             entity.Property(challenge => challenge.ExpiresAt).HasColumnName("expires_at");
             entity.Property(challenge => challenge.ConsumedAt).HasColumnName("consumed_at");
             entity.Property(challenge => challenge.CreatedAt).HasColumnName("created_at");
@@ -409,7 +409,7 @@ public class AppDbContext : DbContext
             entity.Property(approval => approval.TransactionId).HasColumnName("transaction_id");
             entity.Property(approval => approval.ApprovedByUserId).HasColumnName("approved_by_user_id");
             entity.Property(approval => approval.ReauthChallengeId).HasColumnName("reauth_challenge_id");
-            entity.Property(approval => approval.ApprovalStatus).HasColumnName("approval_status").HasColumnType("users.approval_status");
+            entity.Property(approval => approval.ApprovalStatus).HasColumnName("approval_status");
             entity.Property(approval => approval.ApprovalSignatureHash).HasColumnName("approval_signature_hash").HasMaxLength(255);
             entity.Property(approval => approval.ApprovedAt).HasColumnName("approved_at");
             entity.Property(approval => approval.ExpiresAt).HasColumnName("expires_at");
@@ -430,11 +430,11 @@ public class AppDbContext : DbContext
             entity.Property(notification => notification.UserId).HasColumnName("user_id");
             entity.Property(notification => notification.RelatedTransactionId).HasColumnName("related_transaction_id");
             entity.Property(notification => notification.RelatedWalletProfileId).HasColumnName("related_wallet_profile_id");
-            entity.Property(notification => notification.EventType).HasColumnName("event_type").HasColumnType("users.notification_event_type");
-            entity.Property(notification => notification.Channel).HasColumnName("channel").HasColumnType("users.notification_channel");
+            entity.Property(notification => notification.EventType).HasColumnName("event_type");
+            entity.Property(notification => notification.Channel).HasColumnName("channel");
             entity.Property(notification => notification.Title).HasColumnName("title").HasMaxLength(255);
             entity.Property(notification => notification.MaskedMessage).HasColumnName("masked_message");
-            entity.Property(notification => notification.DeliveryStatus).HasColumnName("delivery_status").HasColumnType("users.delivery_status");
+            entity.Property(notification => notification.DeliveryStatus).HasColumnName("delivery_status");
             entity.Property(notification => notification.RetryCount).HasColumnName("retry_count");
             entity.Property(notification => notification.CreatedAt).HasColumnName("created_at");
             entity.Property(notification => notification.SentAt).HasColumnName("sent_at");

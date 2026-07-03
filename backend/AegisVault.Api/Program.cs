@@ -3,16 +3,19 @@ using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Data.Mappers.App;
 using AegisVault.Api.Domain.Controls;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Services.App;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
-#pragma warning disable CS0618
-NpgsqlConnection.GlobalTypeMapper.EnableUnmappedTypes();
-#pragma warning restore CS0618
 var appDbDataSourceBuilder = new NpgsqlDataSourceBuilder(builder.Configuration.GetConnectionString("AppDb"));
-appDbDataSourceBuilder.EnableUnmappedTypes();
 appDbDataSourceBuilder.MapEnum<UserRole>("users.user_role");
 appDbDataSourceBuilder.MapEnum<AccountStatus>("users.account_status");
 appDbDataSourceBuilder.MapEnum<ClientType>("users.client_type");
@@ -65,6 +68,15 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         npgsqlOptions.MapEnum<ApprovalStatus>("users.approval_status");
     }));
 
+// Data Protection is required by AuthenticationControl to encrypt TOTP secrets.
+// Keys must survive container rebuilds — otherwise old TOTP secrets become undecryptable.
+// The path is mounted from a named docker volume; SetApplicationName pins the key ring so
+// two apps sharing the folder don't collide.
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo("/var/aegis/dp-keys"))
+    .SetApplicationName("AegisVault");
+
+// Risk-parameter services (existing).
 builder.Services.AddScoped<UserRiskThresholdsControl>();
 builder.Services.AddScoped<ISystemRiskParametersMapper, SystemRiskParametersMapper>();
 builder.Services.AddScoped<IUserRiskThresholdMapper, UserRiskThresholdMapper>();
@@ -79,6 +91,79 @@ builder.Services.AddScoped<WalletVerificationControl>();
 builder.Services.AddScoped<TrustedRecipientsControl>();
 builder.Services.AddScoped<BlockExplorerImportControl>();
 builder.Services.AddHttpClient();
+// Auth Controls.
+builder.Services.AddScoped<AuthenticationControl>();
+builder.Services.AddScoped<AccountRecoveryControl>();
+builder.Services.AddScoped<UserAccountControl>();
+builder.Services.AddScoped<UserSessionControl>();
+builder.Services.AddScoped<ReauthenticationControl>();
+
+// Auth Mappers.
+builder.Services.AddScoped<IUserAccountMapper, UserAccountMapper>();
+builder.Services.AddScoped<IUserCredentialMapper, UserCredentialMapper>();
+builder.Services.AddScoped<ISessionMapper, SessionMapper>();
+builder.Services.AddScoped<IAccountRecoveryMapper, AccountRecoveryMapper>();
+builder.Services.AddScoped<IReauthenticationChallengesMapper, ReauthenticationChallengesMapper>();
+builder.Services.AddScoped<IRateLimitCountersMapper, RateLimitCountersMapper>();
+
+// JWT bearer scheme, but reading the token from an httpOnly cookie instead of the Authorization header.
+// A DB session-row lookup on jti in OnTokenValidated is what makes logout actually invalidate the token.
+var jwtCfg = builder.Configuration.GetSection("Jwt");
+var jwtSigningKey = jwtCfg["SigningKey"]
+    ?? throw new InvalidOperationException("Jwt:SigningKey is not configured.");
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtCfg["Issuer"],
+            ValidAudience = jwtCfg["Audience"],
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey)),
+            NameClaimType = ClaimTypes.NameIdentifier,
+            RoleClaimType = ClaimTypes.Role,
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = ctx =>
+            {
+                if (ctx.Request.Cookies.TryGetValue("aegis_session", out var token) && !string.IsNullOrEmpty(token))
+                {
+                    ctx.Token = token;
+                }
+                return Task.CompletedTask;
+            },
+            OnTokenValidated = async ctx =>
+            {
+                var jti = ctx.Principal?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
+                if (string.IsNullOrEmpty(jti))
+                {
+                    ctx.Fail("Missing jti claim.");
+                    return;
+                }
+                var mapper = ctx.HttpContext.RequestServices.GetRequiredService<ISessionMapper>();
+                var session = await mapper.FindByJwtIdAsync(jti);
+                if (session is null || session.RevokedAt is not null || session.ExpiresAt < DateTimeOffset.UtcNow)
+                {
+                    ctx.Fail("Session revoked or expired.");
+                }
+            }
+        };
+    });
+builder.Services.AddAuthorization();
+
+// CORS for the SPA dev origin (and any prod origins passed via env).
+var allowedOrigins = (builder.Configuration["Cors:AllowedOrigins"] ?? "")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+builder.Services.AddCors(o => o.AddPolicy("spa", p => p
+    .WithOrigins(allowedOrigins)
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .AllowCredentials()));
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -91,7 +176,11 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 var app = builder.Build();
 
-// Open a connection and run SELECT 1  Eproves the DB is reachable.
+app.UseCors("spa");
+app.UseAuthentication();
+app.UseAuthorization();
+
+// Open a connection and run SELECT 1  Eproves the DB is reachable.
 async Task<bool> CanConnect(string? connStr)
 {
     if (string.IsNullOrWhiteSpace(connStr)) return false;

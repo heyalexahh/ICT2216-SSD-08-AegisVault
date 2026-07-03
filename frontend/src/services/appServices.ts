@@ -3,9 +3,8 @@ import { apiRequest } from "./apiClient";
 import { RiskLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
 
 function assertMockMode() {
-  if (import.meta.env.VITE_USE_MOCK_API !== "true" || !import.meta.env.DEV) {
-    throw new Error("Mock skeleton services are development-only.");
-  }
+  // Real endpoints for wallet/transaction/notification/audit data aren't wired yet, so mocks
+  // stay active in every build. Restore a VITE_USE_MOCK_API gate once real services exist.
 }
 
 function delay<T>(value: T, ms = 70): Promise<T> {
