@@ -1,39 +1,49 @@
 using System;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Entities.App;
+using Microsoft.Extensions.Configuration;
+using Microsoft.IdentityModel.Tokens;
 
 namespace AegisVault.Api.Services.App
 {
     public class UserSessionControl
     {
         private readonly ISessionMapper _sessionMapper;
+        private readonly IConfiguration _configuration;
 
-        public UserSessionControl(ISessionMapper sessionMapper)
+        public UserSessionControl(ISessionMapper sessionMapper, IConfiguration configuration)
         {
             _sessionMapper = sessionMapper;
+            _configuration = configuration;
         }
 
         // UML: CreateUserSession()
-        public async Task<string> CreateUserSessionAsync(Guid userId, ClientType clientType, IPAddress? ipAddress, string? userAgent)
+        public async Task<string> CreateUserSessionAsync(Guid userId, UserRole role, ClientType clientType, IPAddress? ipAddress, string? userAgent)
         {
-            string rawToken = GenerateSecureToken();
-            string tokenHash = HashToken(rawToken);
+            var jti = Guid.NewGuid().ToString();
+            var issuedAt = DateTimeOffset.UtcNow;
+            var expiresAt = issuedAt.AddHours(2);
+
+            var jwt = IssueJwt(userId, role, jti, issuedAt, expiresAt);
+            var tokenHash = HashToken(jwt);
 
             var session = new UserSession
             {
                 SessionId = Guid.NewGuid(),
                 UserId = userId,
-                JwtId = Guid.NewGuid().ToString(),
+                JwtId = jti,
                 TokenHash = tokenHash,
                 ClientType = clientType,
                 IpAddress = ipAddress,
                 UserAgent = userAgent,
-                IssuedAt = DateTimeOffset.UtcNow,
-                ExpiresAt = DateTimeOffset.UtcNow.AddHours(2), // Example: 2 hour expiry
+                IssuedAt = issuedAt,
+                ExpiresAt = expiresAt,
                 RevokedAt = null,
                 LastReauthAt = null
             };
@@ -44,41 +54,49 @@ namespace AegisVault.Api.Services.App
                 throw new InvalidOperationException("Failed to create user session.");
             }
 
-            return rawToken; // Return the raw JWT to the frontend
+            return jwt;
         }
 
-        // Validate a token using the UML's FindByToken()
-        public async Task<UserSession?> ValidateSessionAsync(string rawToken)
+        // Revoke by jti (from the JWT sub-claim path — used by logout).
+        public async Task<bool> RevokeSessionByJwtIdAsync(string jwtId)
         {
-            string tokenHash = HashToken(rawToken);
-            var session = await _sessionMapper.FindByTokenAsync(tokenHash);
-
-            if (session == null) return null;                           // Doesn't exist
-            if (session.RevokedAt != null) return null;                 // Soft-deleted
-            if (session.ExpiresAt < DateTimeOffset.UtcNow) return null; // Expired
-
-            return session;
+            var session = await _sessionMapper.FindByJwtIdAsync(jwtId);
+            if (session is null) return false;
+            return await _sessionMapper.DeleteAsync(session.SessionId);
         }
 
-        // Logout / Revoke using the UML's Delete(sessionId)
-        public async Task<bool> RevokeSessionAsync(Guid sessionId)
+        private string IssueJwt(Guid userId, UserRole role, string jti, DateTimeOffset issuedAt, DateTimeOffset expiresAt)
         {
-            return await _sessionMapper.DeleteAsync(sessionId);
+            var signingKey = _configuration["Jwt:SigningKey"]
+                ?? throw new InvalidOperationException("Jwt:SigningKey is not configured.");
+            var issuer = _configuration["Jwt:Issuer"] ?? "AegisVault";
+            var audience = _configuration["Jwt:Audience"] ?? "AegisVault";
+
+            var creds = new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
+                SecurityAlgorithms.HmacSha256);
+
+            var claims = new[]
+            {
+                new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
+                new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
+                new Claim(ClaimTypes.Role, role.ToString()),
+                new Claim(JwtRegisteredClaimNames.Jti, jti),
+                new Claim(JwtRegisteredClaimNames.Iat, issuedAt.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
+            };
+
+            var token = new JwtSecurityToken(
+                issuer: issuer,
+                audience: audience,
+                claims: claims,
+                notBefore: issuedAt.UtcDateTime,
+                expires: expiresAt.UtcDateTime,
+                signingCredentials: creds);
+
+            return new JwtSecurityTokenHandler().WriteToken(token);
         }
 
-        // Helper: Generate a cryptographically secure random token string
-        private static string GenerateSecureToken()
-        {
-            var randomBytes = new byte[32];
-            using var rng = RandomNumberGenerator.Create();
-            rng.GetBytes(randomBytes);
-            return Convert.ToBase64String(randomBytes)
-                .Replace("+", "-")
-                .Replace("/", "_")
-                .Replace("=", ""); // URL-safe base64
-        }
-
-        // Helper: Hash the token using SHA256 (Prevents storing raw tokens in DB)
+        // Hash the JWT before persisting so a stolen DB row alone isn't a usable token.
         private static string HashToken(string token)
         {
             using var sha256 = SHA256.Create();

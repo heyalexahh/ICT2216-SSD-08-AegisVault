@@ -4,7 +4,7 @@ namespace AegisVault.Api.Data.Interfaces.App;
 
 public interface ISessionMapper
 {
-    Task<UserSession?> FindByTokenAsync(string token);
+    Task<UserSession?> FindByJwtIdAsync(string jwtId);
     Task<bool> InsertAsync(UserSession session);
     Task<bool> DeleteAsync(Guid sessionId);
 }

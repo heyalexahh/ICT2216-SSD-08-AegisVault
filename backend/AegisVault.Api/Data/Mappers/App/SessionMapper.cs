@@ -14,11 +14,11 @@ public class SessionMapper : ISessionMapper
         _context = context;
     }
 
-    public async Task<UserSession?> FindByTokenAsync(string token)
+    public async Task<UserSession?> FindByJwtIdAsync(string jwtId)
     {
         return await _context.UserSessions
             .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.TokenHash == token);
+            .FirstOrDefaultAsync(s => s.JwtId == jwtId);
     }
 
     public async Task<bool> InsertAsync(UserSession session)

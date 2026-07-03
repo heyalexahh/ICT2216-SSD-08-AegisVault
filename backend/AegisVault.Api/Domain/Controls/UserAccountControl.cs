@@ -70,6 +70,12 @@ namespace AegisVault.Api.Services.App
             return await _userAccountMapper.FindByUsernameAsync(email);
         }
 
+        // Retrieve a user's profile details using their UserId (used by authenticated endpoints).
+        public async Task<UserAccount?> GetUserProfileByIdAsync(Guid userId)
+        {
+            return await _userAccountMapper.FindByIdAsync(userId);
+        }
+
         // Update basic profile information using the current email to find the user
         public async Task<bool> UpdateProfileAsync(string currentEmail, string? newEmail, string? newDisplayName)
         {
