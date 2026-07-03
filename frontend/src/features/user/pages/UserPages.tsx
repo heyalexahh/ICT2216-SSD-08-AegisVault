@@ -180,10 +180,10 @@ function DashboardStatusBadge({ status }: { status: TransactionRecord["approvalS
 type WalletModalState = { mode: "add" } | { mode: "edit"; wallet: WalletProfile };
 
 export function WalletProfilesPage() {
-  const { user } = useAuth();
-  const userId = user?.id ?? "";
   const [wallets, setWallets] = useState<WalletProfile[] | null>(null);
   const [query, setQuery] = useState("");
+  const [networkFilter, setNetworkFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "Active" | "Inactive">("all");
   const [view, setView] = useState<"grid" | "table">("grid");
   const [modal, setModal] = useState<WalletModalState | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -191,13 +191,18 @@ export function WalletProfilesPage() {
 
   useEffect(() => {
     let active = true;
-    void walletService.getWallets(userId).then((list) => { if (active) setWallets(list); });
+    void walletService.getWallets().then((list) => { if (active) setWallets(list); });
     return () => { active = false; };
-  }, [userId, refreshKey]);
+  }, [refreshKey]);
 
   if (wallets === null) return <LoadingSkeleton rows={4} />;
   const reload = () => setRefreshKey((key) => key + 1);
-  const filtered = wallets.filter((wallet) => wallet.label.toLowerCase().includes(query.toLowerCase()) || wallet.network.toLowerCase().includes(query.toLowerCase()) || wallet.maskedAddress.toLowerCase().includes(query.toLowerCase()));
+  const filtered = wallets.filter((wallet) => {
+    const matchesQuery = wallet.label.toLowerCase().includes(query.toLowerCase()) || wallet.network.toLowerCase().includes(query.toLowerCase()) || wallet.maskedAddress.toLowerCase().includes(query.toLowerCase());
+    const matchesNetwork = networkFilter === "all" || wallet.network === networkFilter;
+    const matchesStatus = statusFilter === "all" || wallet.status === statusFilter;
+    return matchesQuery && matchesNetwork && matchesStatus;
+  });
 
   const deactivate = async (walletId: string) => {
     setBusyId(walletId);
@@ -212,8 +217,16 @@ export function WalletProfilesPage() {
           <Search size={18} aria-hidden="true" />
           <input aria-label="Search wallets" placeholder="Search wallets..." value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <select aria-label="Network filter"><option>All networks</option><option>Ethereum Sepolia</option><option>Ethereum Holesky</option></select>
-        <select aria-label="Status filter"><option>All statuses</option><option>Active</option><option>Inactive</option></select>
+        <select aria-label="Network filter" value={networkFilter} onChange={(event) => setNetworkFilter(event.target.value)}>
+          <option value="all">All networks</option>
+          <option value="Ethereum Sepolia">Ethereum Sepolia</option>
+          <option value="Ethereum Holesky">Ethereum Holesky</option>
+        </select>
+        <select aria-label="Status filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | "Active" | "Inactive")}>
+          <option value="all">All statuses</option>
+          <option value="Active">Active</option>
+          <option value="Inactive">Inactive</option>
+        </select>
         <div className="wallet-toolbar-spacer" />
         <div className="wallet-view-toggle" aria-label="Wallet view">
           <button className={view === "grid" ? "active" : ""} type="button" aria-label="Grid view" onClick={() => setView("grid")}><Grid2X2 size={17} /></button>
@@ -223,7 +236,7 @@ export function WalletProfilesPage() {
       </div>
 
       {wallets.length === 0 ? <EmptyState title="No wallets yet" /> : filtered.length === 0 ? <EmptyState title="No wallets found" /> : view === "grid" ? <WalletProfileGrid wallets={filtered} busyId={busyId} onEdit={(wallet) => setModal({ mode: "edit", wallet })} onDeactivate={deactivate} /> : <WalletProfileTable wallets={filtered} busyId={busyId} onEdit={(wallet) => setModal({ mode: "edit", wallet })} onDeactivate={deactivate} />}
-      {modal && <WalletModal userId={userId} state={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
+      {modal && <WalletModal state={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
     </div>
   );
 }
@@ -239,7 +252,7 @@ function WalletProfileGrid({ wallets, busyId, onEdit, onDeactivate }: WalletRowP
   return (
     <div className="wallet-card-grid">
       {wallets.map((wallet) => (
-        <article className="wallet-profile-card panel" key={wallet.id}>
+        <article className={`wallet-profile-card panel ${wallet.status === "Inactive" ? "is-inactive" : ""}`} key={wallet.id}>
           <div className="wallet-card-head">
             <div>
               <strong>{wallet.label}</strong>
@@ -266,7 +279,7 @@ function WalletProfileTable({ wallets, busyId, onEdit, onDeactivate }: WalletRow
         <thead><tr><th>Label</th><th>Address</th><th>Network</th><th>Status</th><th>Verified</th><th>Last Activity</th><th>Actions</th></tr></thead>
         <tbody>
           {wallets.map((wallet) => (
-            <tr key={wallet.id}>
+            <tr key={wallet.id} className={wallet.status === "Inactive" ? "is-inactive" : ""}>
               <td>{wallet.label}</td>
               <td><code>{wallet.maskedAddress}</code></td>
               <td>{wallet.network}</td>
@@ -300,7 +313,7 @@ function WalletActions({ wallet, busy, compact = false, onEdit, onDeactivate }: 
   );
 }
 
-function WalletModal({ userId, state, onClose, onSaved }: { userId: string; state: WalletModalState; onClose: () => void; onSaved: () => void }) {
+function WalletModal({ state, onClose, onSaved }: { state: WalletModalState; onClose: () => void; onSaved: () => void }) {
   const editing = state.mode === "edit";
   const [label, setLabel] = useState(editing ? state.wallet.label : "");
   const [address, setAddress] = useState("");
@@ -317,7 +330,7 @@ function WalletModal({ userId, state, onClose, onSaved }: { userId: string; stat
       if (state.mode === "edit") {
         await walletService.updateWallet(state.wallet.id, { walletLabel: label, metadata });
       } else {
-        await walletService.createWallet(userId, { walletLabel: label, walletAddress: address, network, metadata });
+        await walletService.createWallet({ walletLabel: label, walletAddress: address, network, metadata });
       }
       onSaved();
     } catch (err) {
@@ -367,6 +380,7 @@ export function WalletDetailsPage() {
     return () => { active = false; };
   }, [id, refreshKey]);
   if (!wallet) return <LoadingSkeleton rows={4} />;
+  const isActive = wallet.status === "Active";
 
   const runImport = async () => {
     setImporting(true);
@@ -395,12 +409,13 @@ export function WalletDetailsPage() {
           <dt>Description</dt><dd>{wallet.description ?? "No description"}</dd>
         </dl>
         <div className="risk-actions">
-          <button className="secondary-button inline-button" type="button" disabled={importing} onClick={() => void runImport()}>{importing ? "Importing..." : "Import from block explorer"}</button>
+          <button className="secondary-button inline-button" type="button" disabled={importing || !isActive} onClick={() => void runImport()}>{importing ? "Importing..." : "Import from block explorer"}</button>
           <Link className="secondary-button inline-button" to="/app/wallets">Back to wallets</Link>
         </div>
+        {!isActive && <p className="muted" role="note">This wallet is deactivated. Its history stays available, but importing and ownership verification are disabled until it is active.</p>}
         {importMessage && <p className="muted" role="status">{importMessage}</p>}
       </PageSection>
-      <WalletVerificationPanel walletId={id} verificationStatus={wallet.verificationStatus} onVerified={() => setRefreshKey((key) => key + 1)} />
+      <WalletVerificationPanel walletId={id} verificationStatus={wallet.verificationStatus} isActive={isActive} onVerified={() => setRefreshKey((key) => key + 1)} />
     </div>
   );
 }
@@ -413,7 +428,7 @@ function getEthereum(): EthereumProvider | undefined {
   return (window as unknown as { ethereum?: EthereumProvider }).ethereum;
 }
 
-function WalletVerificationPanel({ walletId, verificationStatus, onVerified }: { walletId: string; verificationStatus: WalletProfile["verificationStatus"]; onVerified: () => void }) {
+function WalletVerificationPanel({ walletId, verificationStatus, isActive, onVerified }: { walletId: string; verificationStatus: WalletProfile["verificationStatus"]; isActive: boolean; onVerified: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "requesting" | "signing" | "verifying" | "success" | "failed">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -471,11 +486,12 @@ function WalletVerificationPanel({ walletId, verificationStatus, onVerified }: {
           </div>
         )}
         {status === "success" && <p className="alert success" role="status">Ownership verified — this wallet is now marked Verified.</p>}
-        {status === "failed" && result && <p className="alert" role="status">The signing address did not match this wallet. Wallet marked {result.ownershipStatus}.</p>}
+        {status === "failed" && result && <p className="alert" role="status">The signing address did not match this wallet. This challenge failed — the wallet is still {result.ownershipStatus.toLowerCase()}. Regenerate a challenge and sign with this wallet's own account to try again.</p>}
         {error && <p className="alert" role="alert">{error}</p>}
+        {!isActive && <p className="muted" role="note">Ownership verification is disabled for a deactivated wallet.</p>}
         <div className="risk-actions">
-          <button className="primary-button inline-button" type="button" disabled={busy} onClick={() => void generateChallenge()}>{status === "requesting" ? "Generating..." : message ? "Regenerate Challenge" : "Generate Challenge"}</button>
-          <button className="secondary-button inline-button" type="button" disabled={busy || !message} onClick={() => void signAndVerify()}>{status === "signing" ? "Waiting for wallet..." : status === "verifying" ? "Verifying..." : "Connect Wallet & Sign"}</button>
+          <button className="primary-button inline-button" type="button" disabled={busy || !isActive} onClick={() => void generateChallenge()}>{status === "requesting" ? "Generating..." : message ? "Regenerate Challenge" : "Generate Challenge"}</button>
+          <button className="secondary-button inline-button" type="button" disabled={busy || !message || !isActive} onClick={() => void signAndVerify()}>{status === "signing" ? "Waiting for wallet..." : status === "verifying" ? "Verifying..." : "Connect Wallet & Sign"}</button>
         </div>
       </div>
     </PageSection>
@@ -485,22 +501,25 @@ function WalletVerificationPanel({ walletId, verificationStatus, onVerified }: {
 type RecipientModalState = { mode: "add" } | { mode: "edit" | "remove"; recipient: TrustedRecipient };
 
 export function RecipientsPage() {
-  const { user } = useAuth();
-  const userId = user?.id ?? "";
   const [items, setItems] = useState<TrustedRecipient[] | null>(null);
   const [query, setQuery] = useState("");
+  const [networkFilter, setNetworkFilter] = useState("all");
   const [modal, setModal] = useState<RecipientModalState | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void recipientService.getRecipients(userId).then((list) => { if (active) setItems(list); });
+    void recipientService.getRecipients().then((list) => { if (active) setItems(list); });
     return () => { active = false; };
-  }, [userId, refreshKey]);
+  }, [refreshKey]);
 
   if (items === null) return <LoadingSkeleton rows={4} />;
   const reload = () => setRefreshKey((key) => key + 1);
-  const filtered = items.filter((recipient) => recipient.label.toLowerCase().includes(query.toLowerCase()) || recipient.network.toLowerCase().includes(query.toLowerCase()) || recipient.maskedAddress.toLowerCase().includes(query.toLowerCase()));
+  const filtered = items.filter((recipient) => {
+    const matchesQuery = recipient.label.toLowerCase().includes(query.toLowerCase()) || recipient.network.toLowerCase().includes(query.toLowerCase()) || recipient.maskedAddress.toLowerCase().includes(query.toLowerCase());
+    const matchesNetwork = networkFilter === "all" || recipient.network === networkFilter;
+    return matchesQuery && matchesNetwork;
+  });
 
   return (
     <div className="recipient-page">
@@ -509,7 +528,11 @@ export function RecipientsPage() {
           <Search size={18} aria-hidden="true" />
           <input aria-label="Search recipients" placeholder="Search recipients..." value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <select aria-label="Network filter"><option>All networks</option><option>Ethereum Sepolia</option><option>Ethereum Holesky</option></select>
+        <select aria-label="Network filter" value={networkFilter} onChange={(event) => setNetworkFilter(event.target.value)}>
+          <option value="all">All networks</option>
+          <option value="Ethereum Sepolia">Ethereum Sepolia</option>
+          <option value="Ethereum Holesky">Ethereum Holesky</option>
+        </select>
         <div className="wallet-toolbar-spacer" />
         <button className="wallet-add-button" type="button" onClick={() => setModal({ mode: "add" })}><Plus size={18} /> Add Recipient</button>
       </div>
@@ -531,12 +554,12 @@ export function RecipientsPage() {
           ))}
         </div>
       )}
-      {modal && <RecipientModal userId={userId} state={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
+      {modal && <RecipientModal state={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
     </div>
   );
 }
 
-function RecipientModal({ userId, state, onClose, onSaved }: { userId: string; state: RecipientModalState; onClose: () => void; onSaved: () => void }) {
+function RecipientModal({ state, onClose, onSaved }: { state: RecipientModalState; onClose: () => void; onSaved: () => void }) {
   const remove = state.mode === "remove";
   const editing = state.mode === "edit";
   const existing = state.mode === "add" ? null : state.recipient;
@@ -556,7 +579,7 @@ function RecipientModal({ userId, state, onClose, onSaved }: { userId: string; s
       } else if (state.mode === "edit") {
         await recipientService.updateRecipient(state.recipient.id, { recipientLabel: label, remarks: remarks || undefined });
       } else {
-        await recipientService.addRecipient(userId, { recipientLabel: label, recipientAddress: address, network, remarks: remarks || undefined });
+        await recipientService.addRecipient({ recipientLabel: label, recipientAddress: address, network, remarks: remarks || undefined });
       }
       onSaved();
     } catch (err) {
