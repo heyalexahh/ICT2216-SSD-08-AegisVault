@@ -111,7 +111,10 @@ namespace AegisVault.Api.Services.App
                 byte[] secretKeyBytes = Base32Encoding.ToBytes(decryptedSecretBase32);
 
                 var totp = new Totp(secretKeyBytes);
-                bool ok = totp.VerifyTotp(totpCode, out _);
+                // ±1 30s step tolerance — absorbs boundary races and small clock drift between
+                // the container host and the user's device. Otp.NET defaults to zero, which is
+                // too strict for real-world use.
+                bool ok = totp.VerifyTotp(totpCode, out _, new VerificationWindow(previous: 1, future: 1));
                 if (!ok) return false;
 
                 // First successful verification completes setup — flip the enabled flag.

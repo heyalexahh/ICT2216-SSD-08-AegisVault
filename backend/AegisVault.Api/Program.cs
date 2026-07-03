@@ -128,6 +128,14 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             },
             OnTokenValidated = async ctx =>
             {
+                // Pending-auth JWTs are strictly for the /verify-totp handshake — reject them
+                // anywhere the middleware runs to prevent bypass of the TOTP step.
+                var stage = ctx.Principal?.FindFirst("stage")?.Value;
+                if (stage == "pending")
+                {
+                    ctx.Fail("Pending-auth tokens cannot authorize protected routes.");
+                    return;
+                }
                 var jti = ctx.Principal?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
                 if (string.IsNullOrEmpty(jti))
                 {

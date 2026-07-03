@@ -2,6 +2,7 @@ using System;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Services.App;
 using Microsoft.AspNetCore.Authorization;
@@ -15,22 +16,26 @@ namespace AegisVault.Api.Controllers
     public class WebPortalController : ControllerBase
     {
         private const string SessionCookieName = "aegis_session";
+        private const string PendingCookieName = "aegis_pending";
 
         private readonly AuthenticationControl _authControl;
         private readonly UserSessionControl _sessionControl;
         private readonly UserAccountControl _accountControl;
         private readonly AccountRecoveryControl _recoveryControl;
+        private readonly IUserCredentialMapper _credentialMapper;
 
         public WebPortalController(
             AuthenticationControl authControl,
             UserSessionControl sessionControl,
             UserAccountControl accountControl,
-            AccountRecoveryControl recoveryControl)
+            AccountRecoveryControl recoveryControl,
+            IUserCredentialMapper credentialMapper)
         {
             _authControl = authControl;
             _sessionControl = sessionControl;
             _accountControl = accountControl;
             _recoveryControl = recoveryControl;
+            _credentialMapper = credentialMapper;
         }
 
         // -----------------------------------------
@@ -72,17 +77,35 @@ namespace AegisVault.Api.Controllers
 
             await _accountControl.UpdateLastLoginAsync(request.Email);
 
-            var token = await _sessionControl.CreateUserSessionAsync(
+            var credentials = await _credentialMapper.FindCredentialByUserIdAsync(user.UserId);
+            var totpEnabled = credentials?.TotpEnabled ?? false;
+
+            if (totpEnabled)
+            {
+                // Password ok, TOTP required — issue a short-lived pending token that only
+                // /verify-totp accepts. No full session cookie yet, so protected routes stay locked.
+                var pendingToken = await _sessionControl.CreatePendingAuthAsync(
+                    user.UserId,
+                    ClientType.WEB,
+                    HttpContext.Connection.RemoteIpAddress,
+                    Request.Headers.UserAgent.ToString());
+                SetPendingCookie(pendingToken);
+                return Ok(new { totpRequired = true });
+            }
+
+            // No TOTP configured yet (registration auto-login flow) — issue the full session
+            // so the user can reach /totp-setup. Setup will flip TotpEnabled after verification.
+            var sessionToken = await _sessionControl.CreateUserSessionAsync(
                 user.UserId,
                 user.Role,
                 ClientType.WEB,
                 HttpContext.Connection.RemoteIpAddress,
                 Request.Headers.UserAgent.ToString());
-
-            SetSessionCookie(token);
+            SetSessionCookie(sessionToken);
 
             return Ok(new
             {
+                totpRequired = false,
                 user = new
                 {
                     id = user.UserId,
@@ -145,7 +168,7 @@ namespace AegisVault.Api.Controllers
             {
                 var secret = await _authControl.EnableTotpAsync(userId.Value);
                 var manualKey = FormatManualKey(secret);
-                var otpauthUri = $"otpauth://totp/AegisVault:{Uri.EscapeDataString(user.Email)}?secret={secret}&issuer=AegisVault";
+                var otpauthUri = $"otpauth://totp/AegisVault:{Uri.EscapeDataString(user.Email)}?secret={secret}&issuer=AegisVault&algorithm=SHA1&digits=6&period=30";
                 return Ok(new { secret, manualKey, otpauthUri });
             }
             catch (InvalidOperationException ex)
@@ -165,10 +188,20 @@ namespace AegisVault.Api.Controllers
             return Ok(new { TotpSecret = secret });
         }
 
-        [Authorize]
+        // Two flows share this endpoint:
+        //   Login-completion (aegis_pending cookie): password step already succeeded, TOTP required
+        //     — verify code, swap pending cookie for full session, return the user profile.
+        //   Setup (aegis_session cookie, [Authorize] semantics): initial TOTP enrolment during
+        //     registration — verify code, VerifyTotpAsync flips TotpEnabled=true.
         [HttpPost("verify-totp")]
         public async Task<IActionResult> VerifyTotp([FromBody] VerifyTotpRequest request)
         {
+            if (Request.Cookies.TryGetValue(PendingCookieName, out var pendingToken) && !string.IsNullOrEmpty(pendingToken))
+            {
+                return await CompletePendingLoginAsync(pendingToken, request.Code);
+            }
+
+            // No pending cookie — must be an authenticated setup flow.
             var userId = GetAuthenticatedUserId();
             if (userId is null) return Unauthorized();
 
@@ -178,6 +211,57 @@ namespace AegisVault.Api.Controllers
                 return BadRequest(new { Error = "Invalid verification code." });
             }
             return Ok(new { IsValid = true });
+        }
+
+        private async Task<IActionResult> CompletePendingLoginAsync(string pendingToken, string code)
+        {
+            var validation = _sessionControl.ValidatePendingToken(pendingToken);
+            if (validation is null)
+            {
+                ClearPendingCookie();
+                return Unauthorized(new { Error = "Sign in again." });
+            }
+
+            var (pendingUserId, pendingJti) = validation.Value;
+
+            var isValid = await _authControl.VerifyTotpAsync(pendingUserId, code);
+            if (!isValid)
+            {
+                return BadRequest(new { Error = "Invalid verification code." });
+            }
+
+            var user = await _accountControl.GetUserProfileByIdAsync(pendingUserId);
+            if (user is null)
+            {
+                ClearPendingCookie();
+                return Unauthorized();
+            }
+
+            // Revoke the pending session row and issue the full one atomically-enough — order matters
+            // only for the "immediately revoked" edge case, which the middleware would reject anyway.
+            await _sessionControl.RevokeSessionByJwtIdAsync(pendingJti);
+
+            var sessionToken = await _sessionControl.CreateUserSessionAsync(
+                user.UserId,
+                user.Role,
+                ClientType.WEB,
+                HttpContext.Connection.RemoteIpAddress,
+                Request.Headers.UserAgent.ToString());
+
+            ClearPendingCookie();
+            SetSessionCookie(sessionToken);
+
+            return Ok(new
+            {
+                user = new
+                {
+                    id = user.UserId,
+                    email = user.Email,
+                    displayName = user.DisplayName,
+                    role = user.Role,
+                    status = user.AccountStatus,
+                }
+            });
         }
 
         [Authorize]
@@ -228,6 +312,29 @@ namespace AegisVault.Api.Controllers
         private void ClearSessionCookie()
         {
             Response.Cookies.Delete(SessionCookieName, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = Request.IsHttps,
+                SameSite = SameSiteMode.Strict,
+                Path = "/",
+            });
+        }
+
+        private void SetPendingCookie(string token)
+        {
+            Response.Cookies.Append(PendingCookieName, token, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = Request.IsHttps,
+                SameSite = SameSiteMode.Strict,
+                Expires = DateTimeOffset.UtcNow.AddMinutes(5),
+                Path = "/",
+            });
+        }
+
+        private void ClearPendingCookie()
+        {
+            Response.Cookies.Delete(PendingCookieName, new CookieOptions
             {
                 HttpOnly = true,
                 Secure = Request.IsHttps,
