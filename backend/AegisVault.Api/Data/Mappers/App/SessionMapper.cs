@@ -39,7 +39,7 @@ public class SessionMapper : ISessionMapper
     }
 
     // Soft-revokes every un-revoked session for the given user. Used on password reset
-    // (SFR-1.12) and by future admin lockout flows. Returns the number of rows updated.
+    // (SFR-1.12) and on administrator account disable (FR-6.2). Returns the number of rows updated.
     public async Task<int> RevokeAllForUserAsync(Guid userId)
     {
         return await _context.UserSessions

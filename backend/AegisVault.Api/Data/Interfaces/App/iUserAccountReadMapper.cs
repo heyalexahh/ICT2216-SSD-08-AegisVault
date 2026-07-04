@@ -6,4 +6,5 @@ public interface iUserAccountReadMapper
 {
     Task<UserAccount?> FindByUsernameAsync(string username);
     Task<UserAccount?> FindByIdAsync(Guid userId);
+    Task<IReadOnlyList<UserAccount>> GetAllAsync();
 }

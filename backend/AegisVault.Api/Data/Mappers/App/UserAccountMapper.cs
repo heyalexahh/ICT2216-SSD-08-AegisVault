@@ -29,6 +29,13 @@ public class UserAccountMapper : IUserAccountMapper
             .FirstOrDefaultAsync(u => u.UserId == userId);
     }
 
+    public async Task<IReadOnlyList<UserAccount>> GetAllAsync()
+    {
+        return await _context.UserAccounts
+            .AsNoTracking()
+            .ToListAsync();
+    }
+
     // --- Implementation of iUserAccountWriteMapper ---
     public async Task<bool> InsertAsync(UserAccount user)
     {

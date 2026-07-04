@@ -1,6 +1,9 @@
 namespace AegisVault.Api.Controllers;
 
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using AegisVault.Api.Domain.Controls;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 [ApiController]
@@ -19,15 +22,16 @@ public class UserRiskParametersController : ControllerBase
         return Ok(await control.GetSystemParametersAsync(cancellationToken));
     }
 
+    // FR-6.3/6.4 — only an administrator may change system-wide risk parameters, and the acting admin is taken from the verified session, not a client-supplied value (FSR-6.5).
+    [Authorize(Roles = "ADMINISTRATOR")]
     [HttpPut("/api/risk/system-parameters")]
     public async Task<ActionResult<IReadOnlyList<RiskParameterResponse>>> UpdateSystemParameters(
-        [FromQuery] Guid adminUserId,
         [FromBody] IReadOnlyList<UpdateSystemRiskParameterRequest> request,
         CancellationToken cancellationToken)
     {
         try
         {
-            return Ok(await control.UpdateSystemParametersAsync(adminUserId, request, cancellationToken));
+            return Ok(await control.UpdateSystemParametersAsync(GetAdminId(), request, cancellationToken));
         }
         catch (InvalidOperationException ex)
         {
@@ -74,4 +78,11 @@ public class UserRiskParametersController : ControllerBase
         }
     }
 
+    // Resolves the acting admin from the validated session token, same claim as the other controllers.
+    private Guid GetAdminId()
+    {
+        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        return Guid.TryParse(claim, out var id) ? id : Guid.Empty;
+    }
 }
