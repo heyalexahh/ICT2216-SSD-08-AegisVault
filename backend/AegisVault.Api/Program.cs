@@ -3,6 +3,7 @@ using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Data.Mappers.App;
 using AegisVault.Api.Domain.Controls;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Domain.Services;
 using AegisVault.Api.Services.App;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
@@ -105,6 +106,11 @@ builder.Services.AddScoped<ISessionMapper, SessionMapper>();
 builder.Services.AddScoped<IAccountRecoveryMapper, AccountRecoveryMapper>();
 builder.Services.AddScoped<IReauthenticationChallengesMapper, ReauthenticationChallengesMapper>();
 builder.Services.AddScoped<IRateLimitCountersMapper, RateLimitCountersMapper>();
+
+// Outbound email seam. AccountRecoveryControl (and future notification flows for FR-5.3)
+// depend on INotificationEmailClient; SesEmailClient is the AWS SES implementation. Swap the
+// concrete type here to move to a different provider without touching callers.
+builder.Services.AddScoped<INotificationEmailClient, SesEmailClient>();
 
 // JWT bearer scheme, but reading the token from an httpOnly cookie instead of the Authorization header.
 // A DB session-row lookup on jti in OnTokenValidated is what makes logout actually invalidate the token.
