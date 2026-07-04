@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, EyeOff, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, ShieldAlert, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Bell, Check, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
 import { EmptyState, LoadingSkeleton, Toast } from "../../../components/common/Feedback";
 import { PageSection } from "../../../components/common/SkeletonPrimitives";
-import { recipientService, transactionService, userDashboardService, walletService } from "../../../services/appServices";
+import { recipientService, userDashboardService, walletService } from "../../../services/appServices";
 import { NotificationCategory, RiskLevel, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
+import { transactionApiClient, type NetworkType as BackendNetworkType, type TransactionResponse as BackendTransactionResponse } from "../../../services/transactionApiClient";
 import { StatusBadge } from "../../../components/common/StatusBadge";
 import type { PrivacySettings } from "../../../services/settingsService";
 import { useAuth } from "../../../state/useAuth";
@@ -423,92 +424,55 @@ function getTrustedRecipientRows(items: TrustedRecipient[]): TrustedRecipientRow
   ].concat(items.length > 10 ? [] : []);
 }
 
-type SubmitStep = "details" | "review" | "result" | "submitted";
+// NOTE: "result" (risk evaluation) and the re-auth/approval step are
+// deliberately not wired to the backend here — see transactionApiClient.ts.
+type SubmitStep = "details" | "review" | "submitting" | "submitted";
 type RecipientMode = "custom" | "trusted";
-type RiskOutcome = "low" | "medium" | "high";
+
+// Backend only supports these two networks (NetworkType enum on
+// TransactionRecord) — narrower than the Ethereum/Bitcoin/Polygon options
+// used elsewhere in this app for wallets/recipients. Flagging the mismatch
+// rather than silently mapping one to the other.
+const BACKEND_NETWORKS: BackendNetworkType[] = ["SEPOLIA", "HOLESKY"];
 
 interface TransactionDraft {
-  sourceWallet: string;
+  sourceWalletId: string;
+  sourceWalletLabel: string;
   recipientMode: RecipientMode;
   recipientAddress: string;
   trustedRecipient: string;
   amount: string;
-  asset: string;
-  network: string;
+  network: BackendNetworkType;
   timestamp: string;
   transactionHash: string;
   note: string;
 }
 
 const initialTransactionDraft: TransactionDraft = {
-  sourceWallet: "Ledger Main",
+  sourceWalletId: "",
+  sourceWalletLabel: "",
   recipientMode: "custom",
-  recipientAddress: "asd2134",
-  trustedRecipient: "Treasury Cold Wallet",
-  amount: "1234",
-  asset: "ETH",
-  network: "Ethereum",
-  timestamp: "2026-06-27T07:09",
-  transactionHash: "2134",
-  note: "2134",
+  recipientAddress: "",
+  trustedRecipient: "",
+  amount: "",
+  network: "SEPOLIA",
+  timestamp: new Date().toISOString().slice(0, 16),
+  transactionHash: "",
+  note: "",
 };
 
 const submitSteps = [
   { id: "details", label: "Details" },
   { id: "review", label: "Review" },
-  { id: "risk", label: "Risk Eval" },
-  { id: "result", label: "Result" },
+  { id: "submitted", label: "Result" },
 ] as const;
-
-function deriveRiskOutcome(draft: TransactionDraft): RiskOutcome {
-  const amount = Number.parseFloat(draft.amount.replace(/,/g, ""));
-  if (amount >= 10000) return "high";
-  if (amount >= 1000) return "medium";
-  return "low";
-}
-
-function riskScoreFor(outcome: RiskOutcome) {
-  if (outcome === "high") return 91;
-  if (outcome === "medium") return 64;
-  return 18;
-}
 
 function formatRecipient(draft: TransactionDraft) {
   return draft.recipientMode === "trusted" ? draft.trustedRecipient : draft.recipientAddress;
 }
 
-function getRiskResultCopy(outcome: RiskOutcome) {
-  if (outcome === "high") {
-    return {
-      title: "High Risk Classification",
-      message: "Transaction exceeds high-value threshold. Re-authentication required.",
-      factors: ["Transaction value exceeds high-risk threshold (10,000 USD equivalent)", "Recipient not in trusted list", "Similar high-value activity detected this week"],
-      action: "Approve with Re-Auth",
-      icon: ShieldAlert,
-    };
-  }
-
-  if (outcome === "medium") {
-    return {
-      title: "Medium Risk Classification",
-      message: "Elevated transaction value detected.",
-      factors: ["Transaction value exceeds standard threshold (1,000 USD equivalent)", "Recipient address format is valid"],
-      action: "Acknowledge & Confirm",
-      icon: TriangleAlert,
-    };
-  }
-
-  return {
-    title: "Low Risk Classification",
-    message: "Transaction matches expected patterns.",
-    factors: ["Amount within normal range", "Trusted recipient", "Known network"],
-    action: "Confirm Record",
-    icon: Check,
-  };
-}
-
 function SubmitProgress({ step }: { step: SubmitStep }) {
-  const activeIndex = step === "details" ? 0 : step === "review" ? 1 : 3;
+  const activeIndex = step === "details" ? 0 : step === "review" || step === "submitting" ? 1 : 2;
   return (
     <div className="submit-progress" aria-label="Transaction submission progress">
       {submitSteps.map((item, index) => {
@@ -529,19 +493,48 @@ function SubmitProgress({ step }: { step: SubmitStep }) {
 export function SubmitTransactionPage() {
   const [step, setStep] = useState<SubmitStep>("details");
   const [draft, setDraft] = useState<TransactionDraft>(initialTransactionDraft);
-  const [reauthOpen, setReauthOpen] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const outcome = deriveRiskOutcome(draft);
+  const [wallets, setWallets] = useState<WalletProfile[]>([]);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<BackendTransactionResponse | null>(null);
 
-  function updateDraft(field: keyof TransactionDraft, value: string) {
+  useEffect(() => {
+    void walletService.getWallets().then((loaded) => {
+      setWallets(loaded);
+      if (loaded[0]) {
+        setDraft((current) => ({ ...current, sourceWalletId: loaded[0].id, sourceWalletLabel: loaded[0].label }));
+      }
+    });
+  }, []);
+
+  function updateDraft<K extends keyof TransactionDraft>(field: K, value: TransactionDraft[K]) {
     setDraft((current) => ({ ...current, [field]: value }));
   }
 
   function resetFlow() {
-    setDraft(initialTransactionDraft);
-    setReauthOpen(false);
-    setShowPassword(false);
+    setDraft((current) => ({ ...initialTransactionDraft, sourceWalletId: current.sourceWalletId, sourceWalletLabel: current.sourceWalletLabel }));
+    setSubmitError(null);
+    setSubmitted(null);
     setStep("details");
+  }
+
+  async function handleConfirmSubmission() {
+    setSubmitError(null);
+    setStep("submitting");
+    try {
+      const amount = Number.parseFloat(draft.amount.replace(/,/g, ""));
+      const response = await transactionApiClient.submitTransaction({
+        walletProfileId: draft.sourceWalletId,
+        amount,
+        networkType: draft.network,
+        transactionHash: draft.transactionHash,
+        transactionTimestamp: new Date(draft.timestamp).toISOString(),
+      });
+      setSubmitted(response);
+      setStep("submitted");
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Failed to submit transaction.");
+      setStep("review");
+    }
   }
 
   return (
@@ -555,15 +548,24 @@ export function SubmitTransactionPage() {
             <form className="submit-card submit-form" onSubmit={(event) => { event.preventDefault(); setStep("review"); }}>
               <label className="submit-field submit-field-full">
                 <span>Source Wallet</span>
-                <select value={draft.sourceWallet} onChange={(event) => updateDraft("sourceWallet", event.target.value)}>
-                  <option>Ledger Main</option>
-                  <option>Operations Wallet</option>
-                  <option>Treasury Cold Wallet</option>
+                <select
+                  value={draft.sourceWalletId}
+                  onChange={(event) => {
+                    const wallet = wallets.find((w) => w.id === event.target.value);
+                    setDraft((current) => ({ ...current, sourceWalletId: event.target.value, sourceWalletLabel: wallet?.label ?? "" }));
+                  }}
+                >
+                  {wallets.map((wallet) => (
+                    <option key={wallet.id} value={wallet.id}>{wallet.label}</option>
+                  ))}
                 </select>
               </label>
 
+              {/* NOTE: TransactionRecord on the backend has no recipient-address field
+                  (flagged earlier against the class diagram), so this section is kept
+                  for context/display only and is not sent in the submit request. */}
               <div className="submit-field submit-field-full">
-                <span>Recipient Address</span>
+                <span>Recipient Address <small className="muted">(not yet persisted by the backend)</small></span>
                 <div className="submit-segmented" aria-label="Recipient type">
                   <button className={draft.recipientMode === "custom" ? "active" : ""} type="button" onClick={() => setDraft((current) => ({ ...current, recipientMode: "custom" }))}>Custom Address</button>
                   <button className={draft.recipientMode === "trusted" ? "active" : ""} type="button" onClick={() => setDraft((current) => ({ ...current, recipientMode: "trusted" }))}>Trusted Recipient</button>
@@ -584,19 +586,11 @@ export function SubmitTransactionPage() {
                 <input value={draft.amount} onChange={(event) => updateDraft("amount", event.target.value)} placeholder="0.00" inputMode="decimal" />
               </label>
               <label className="submit-field">
-                <span>Asset</span>
-                <select value={draft.asset} onChange={(event) => updateDraft("asset", event.target.value)}>
-                  <option>ETH</option>
-                  <option>USDC</option>
-                  <option>BTC</option>
-                </select>
-              </label>
-              <label className="submit-field">
                 <span>Network</span>
-                <select value={draft.network} onChange={(event) => updateDraft("network", event.target.value)}>
-                  <option>Ethereum</option>
-                  <option>Bitcoin</option>
-                  <option>Polygon</option>
+                <select value={draft.network} onChange={(event) => updateDraft("network", event.target.value as BackendNetworkType)}>
+                  {BACKEND_NETWORKS.map((network) => (
+                    <option key={network} value={network}>{network}</option>
+                  ))}
                 </select>
               </label>
               <label className="submit-field">
@@ -612,7 +606,7 @@ export function SubmitTransactionPage() {
                 <textarea value={draft.note} onChange={(event) => updateDraft("note", event.target.value)} placeholder="Optional note..." />
               </label>
             </form>
-            <button className="submit-primary" type="button" onClick={() => setStep("review")}>
+            <button className="submit-primary" type="button" onClick={() => setStep("review")} disabled={!draft.sourceWalletId || !draft.amount || !draft.transactionHash}>
               Review Transaction <ArrowRight size={16} aria-hidden="true" />
             </button>
           </section>
@@ -622,193 +616,109 @@ export function SubmitTransactionPage() {
           <section aria-labelledby="review-transaction-title">
             <h2 id="review-transaction-title">Review Transaction</h2>
             <dl className="submit-card review-list">
-              <div><dt>Source Wallet</dt><dd>{draft.sourceWallet}</dd></div>
+              <div><dt>Source Wallet</dt><dd>{draft.sourceWalletLabel}</dd></div>
               <div><dt>Recipient</dt><dd>{formatRecipient(draft)}</dd></div>
-              <div><dt>Trusted Recipient</dt><dd>{draft.recipientMode === "trusted" ? "Yes" : "No"}</dd></div>
-              <div><dt>Amount</dt><dd>{draft.amount} {draft.asset}</dd></div>
+              <div><dt>Amount</dt><dd>{draft.amount}</dd></div>
               <div><dt>Network</dt><dd>{draft.network}</dd></div>
               <div><dt>Timestamp</dt><dd>{draft.timestamp}</dd></div>
               <div><dt>Transaction Hash</dt><dd>{draft.transactionHash}</dd></div>
               <div><dt>Note</dt><dd>{draft.note || "None"}</dd></div>
             </dl>
-            <div className="submit-notice warning"><Info size={16} aria-hidden="true" /> Review all details carefully before submitting. This creates a transaction record for risk evaluation.</div>
+            {submitError && <div className="submit-notice danger"><TriangleAlert size={16} aria-hidden="true" /> {submitError}</div>}
+            <div className="submit-notice warning"><Info size={16} aria-hidden="true" /> Review all details carefully before submitting.</div>
             <div className="submit-actions">
               <button className="submit-secondary" type="button" onClick={() => setStep("details")}>Back</button>
-              <button className="submit-primary" type="button" onClick={() => setStep("result")}>Confirm Submission</button>
+              <button className="submit-primary" type="button" onClick={() => void handleConfirmSubmission()}>Confirm Submission</button>
             </div>
           </section>
         )}
 
-        {step === "result" && (
-          <RiskEvaluationResult
-            draft={draft}
-            outcome={outcome}
-            onCancel={() => setStep("details")}
-            onConfirm={() => setStep("submitted")}
-            onReauth={() => setReauthOpen(true)}
-          />
+        {step === "submitting" && (
+          <section className="submitted-panel" aria-labelledby="submitting-title">
+            <h2 id="submitting-title">Submitting Transaction...</h2>
+          </section>
         )}
 
-        {step === "submitted" && (
+        {step === "submitted" && submitted && (
           <section className="submitted-panel" aria-labelledby="submitted-title">
             <span className="success-icon compact"><Check size={36} aria-hidden="true" /></span>
             <h2 id="submitted-title">Transaction Record Submitted</h2>
-            <p>The record has been saved and an audit event has been generated.</p>
+            <p>The record has been saved.</p>
             <dl className="submit-card submitted-summary">
-              <div><dt>Audit Reference</dt><dd>AV-MQW0T02R</dd></div>
-              <div><dt>Risk Level</dt><dd className={`risk-text ${outcome}`}>{outcome[0].toUpperCase() + outcome.slice(1)} Risk</dd></div>
-              <div><dt>Status</dt><dd className="risk-text low">Recorded</dd></div>
+              <div><dt>Transaction ID</dt><dd>{submitted.transactionId}</dd></div>
+              <div><dt>Status</dt><dd className="risk-text low">{submitted.transactionStatus}</dd></div>
             </dl>
             <button className="submit-primary" type="button" onClick={resetFlow}>Submit Another</button>
           </section>
         )}
       </div>
-
-      {reauthOpen && (
-        <ReAuthModal
-          draft={draft}
-          showPassword={showPassword}
-          onTogglePassword={() => setShowPassword((current) => !current)}
-          onClose={() => setReauthOpen(false)}
-          onApprove={() => {
-            setReauthOpen(false);
-            setStep("submitted");
-          }}
-        />
-      )}
     </div>
   );
 }
 
-function RiskEvaluationResult({ draft, outcome, onCancel, onConfirm, onReauth }: { draft: TransactionDraft; outcome: RiskOutcome; onCancel: () => void; onConfirm: () => void; onReauth: () => void }) {
-  const resultCopy = getRiskResultCopy(outcome);
-  const Icon = resultCopy.icon;
-
-  return (
-    <section aria-labelledby="risk-result-title">
-      <h2 id="risk-result-title">Risk Evaluation Result</h2>
-      <div className={`risk-result-banner ${outcome}`}>
-        <span><Icon size={24} aria-hidden="true" /></span>
-        <div>
-          <strong>{resultCopy.title}</strong>
-          <p>{resultCopy.message}</p>
-        </div>
-      </div>
-      <div className="submit-card risk-factor-card">
-        <strong>Risk Factors</strong>
-        <ul>
-          {resultCopy.factors.map((factor) => (
-            <li className={outcome} key={factor}>{outcome === "low" ? <Check size={15} /> : <TriangleAlert size={15} />} {factor}</li>
-          ))}
-        </ul>
-        <p className="sr-only">Risk score {riskScoreFor(outcome)} for {draft.amount} {draft.asset} on {draft.network}.</p>
-      </div>
-      <div className="submit-actions">
-        <button className="submit-secondary" type="button" onClick={onCancel}>Cancel</button>
-        <button className={`submit-primary ${outcome === "high" ? "danger" : outcome === "medium" ? "warning" : ""}`} type="button" onClick={outcome === "high" ? onReauth : onConfirm}>{resultCopy.action}</button>
-      </div>
-    </section>
-  );
-}
-
-function ReAuthModal({ draft, showPassword, onTogglePassword, onClose, onApprove }: { draft: TransactionDraft; showPassword: boolean; onTogglePassword: () => void; onClose: () => void; onApprove: () => void }) {
-  return (
-    <div className="modal-backdrop reauth-backdrop">
-      <section className="reauth-modal panel" role="dialog" aria-modal="true" aria-labelledby="reauth-title">
-        <div className="reauth-header">
-          <h2 id="reauth-title"><ShieldAlert size={22} aria-hidden="true" /> Re-Authentication Required</h2>
-          <button className="icon-button" type="button" aria-label="Close re-authentication" onClick={onClose}><X size={22} /></button>
-        </div>
-        <div className="reauth-alert">
-          <strong>High-Risk Transaction Approval</strong>
-          <p>Approval applies only to this specific transaction. Session expires in 5:00.</p>
-        </div>
-        <dl className="reauth-summary">
-          <div><dt>Amount:</dt><dd>{Number(draft.amount).toLocaleString()} {draft.asset}</dd></div>
-          <div><dt>Recipient:</dt><dd>{formatRecipient(draft)}</dd></div>
-          <div><dt>Network:</dt><dd>{draft.network}</dd></div>
-        </dl>
-        <label className="submit-field">
-          <span>Current Password</span>
-          <div className="reauth-password">
-            <input type={showPassword ? "text" : "password"} defaultValue="password1" />
-            <button className="icon-button" type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={onTogglePassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
-          </div>
-        </label>
-        <label className="submit-field">
-          <span>Authenticator Code (6 digits)</span>
-          <input className="otp-input" inputMode="numeric" maxLength={6} placeholder="0 0 0 0 0 0" />
-        </label>
-        <div className="submit-actions">
-          <button className="submit-secondary" type="button" onClick={onClose}>Cancel</button>
-          <button className="submit-primary danger" type="button" onClick={onApprove}>Approve High-Risk Transaction</button>
-        </div>
-      </section>
-    </div>
-  );
-}
-
+// NOTE: history/details below call the real backend (GET /api/transactions,
+// GET /api/transactions/{id}) instead of the mocked transactionService, and
+// show the raw TransactionStatus rather than a computed risk/approval badge,
+// since risk evaluation display is out of scope for this pass.
 export function TransactionHistoryPage() {
-  const [rows, setRows] = useState<TransactionRecord[]>([]);
-  const [selected, setSelected] = useState<HistoryTransaction | null>(null);
+  const [rows, setRows] = useState<BackendTransactionResponse[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<BackendTransactionResponse | null>(null);
   const [query, setQuery] = useState("");
-  useEffect(() => { void transactionService.getTransactions().then(setRows); }, []);
-  const allRows = getTransactionHistoryRows(rows);
-  const filtered = allRows.filter((row) => `${row.wallet} ${row.hash} ${row.recipient}`.toLowerCase().includes(query.toLowerCase()));
+
+  useEffect(() => {
+    setLoading(true);
+    transactionApiClient
+      .getTransactionHistory()
+      .then((history) => setRows(history))
+      .catch((error) => setLoadError(error instanceof Error ? error.message : "Failed to load transactions."))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filtered = rows.filter((row) => `${row.walletProfileId} ${row.transactionHash ?? ""}`.toLowerCase().includes(query.toLowerCase()));
+
+  if (loading) return <LoadingSkeleton rows={6} />;
 
   return (
     <div className="transaction-history-page">
       <div className="history-toolbar">
         <label className="wallet-search history-search">
           <Search size={18} aria-hidden="true" />
-          <input aria-label="Search by wallet, hash, recipient" placeholder="Search by wallet, hash, recipient..." value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input aria-label="Search by wallet or hash" placeholder="Search by wallet or hash..." value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
         <button className="history-filter-button" type="button"><Filter size={18} /> Filters</button>
       </div>
+      {loadError && <div className="submit-notice danger"><TriangleAlert size={16} aria-hidden="true" /> {loadError}</div>}
       <div className="history-table-panel panel">
         <table>
-          <thead><tr><th>Date</th><th>Wallet</th><th>Recipient</th><th>Amount</th><th>Network</th><th>Risk</th><th>Status</th><th>Source</th><th></th></tr></thead>
+          <thead><tr><th>Timestamp</th><th>Wallet</th><th>Amount</th><th>Network</th><th>Status</th><th></th></tr></thead>
           <tbody>
-            {filtered.slice(0, 5).map((transaction) => (
-              <tr key={transaction.id}>
-                <td>{transaction.fullDate}</td>
-                <td>{transaction.wallet}</td>
-                <td>{transaction.recipient}</td>
+            {filtered.map((transaction) => (
+              <tr key={transaction.transactionId}>
+                <td>{transaction.transactionTimestamp ? new Date(transaction.transactionTimestamp).toLocaleString() : "—"}</td>
+                <td>{transaction.walletProfileId}</td>
                 <td><strong>{transaction.amount}</strong></td>
-                <td>{transaction.network}</td>
-                <td><DashboardRiskBadge risk={transaction.risk} /></td>
-                <td><DashboardStatusBadge status={transaction.approvalStatus} /></td>
-                <td>{transaction.source}</td>
-                <td><button className="icon-button" type="button" aria-label={`Open ${transaction.id}`} onClick={() => setSelected(transaction)}><ExternalLink size={16} /></button></td>
+                <td>{transaction.networkType}</td>
+                <td><TransactionStatusBadge status={transaction.transactionStatus} /></td>
+                <td><button className="icon-button" type="button" aria-label={`Open ${transaction.transactionId}`} onClick={() => setSelected(transaction)}><ExternalLink size={16} /></button></td>
               </tr>
             ))}
           </tbody>
         </table>
-        <div className="history-pagination">
-          <span>8 results · Page 1 of 2</span>
-          <div><button type="button"><ChevronLeft size={16} /></button><button className="active" type="button">1</button><button type="button">2</button><button type="button"><ChevronRight size={16} /></button></div>
-        </div>
+        {filtered.length === 0 && <EmptyState title="No transactions found" />}
       </div>
       {selected && <TransactionDetailsDrawer transaction={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }
 
-type HistoryTransaction = TransactionRecord & { fullDate: string };
-
-function getTransactionHistoryRows(rows: TransactionRecord[]): HistoryTransaction[] {
-  const converted: HistoryTransaction[] = rows.map((row) => ({
-    ...row,
-    fullDate: row.date.replace("25 Jun", "2026-06-25").replace("24 Jun", "2026-06-24").replace(" - ", " "),
-  }));
-
-  return [
-    ...converted,
-    { id: "tx-5", date: "24 Jun - 09:15", fullDate: "2026-06-24 09:15", wallet: "DeFi Wallet", recipient: "cosmos1...q7xt", amount: "500 ATOM", network: "Cosmos", risk: RiskLevel.Low, approvalStatus: "Successful", source: "Manual", hash: "0x9e1a5c2d...21a0" },
-  ];
+function TransactionStatusBadge({ status }: { status: BackendTransactionResponse["transactionStatus"] }) {
+  const tone = status === "REJECTED" ? "danger" : status === "APPROVED" ? "success" : status === "HIGH_RISK" ? "danger" : status === "MEDIUM_RISK" ? "warning" : "info";
+  return <span className={`dashboard-badge ${tone}`}>{status.replace("_", " ")}</span>;
 }
 
-function TransactionDetailsDrawer({ transaction, onClose }: { transaction: HistoryTransaction; onClose: () => void }) {
+function TransactionDetailsDrawer({ transaction, onClose }: { transaction: BackendTransactionResponse; onClose: () => void }) {
   return (
     <div className="history-drawer-backdrop">
       <aside className="transaction-drawer" aria-labelledby="drawer-title">
@@ -817,29 +727,17 @@ function TransactionDetailsDrawer({ transaction, onClose }: { transaction: Histo
           <button className="icon-button" type="button" aria-label="Close transaction details" onClick={onClose}><X size={22} /></button>
         </div>
         <div className="drawer-badge-row">
-          <DashboardRiskBadge risk={transaction.risk} />
-          <DashboardStatusBadge status={transaction.approvalStatus} />
-          <span>Manual submission</span>
+          <TransactionStatusBadge status={transaction.transactionStatus} />
         </div>
         <dl className="drawer-detail-card">
-          <div><dt>Transaction Date</dt><dd>{transaction.fullDate}</dd></div>
-          <div><dt>Source Wallet</dt><dd>{transaction.wallet}</dd></div>
-          <div><dt>Recipient</dt><dd>{transaction.recipient}</dd></div>
+          <div><dt>Transaction Date</dt><dd>{transaction.transactionTimestamp ? new Date(transaction.transactionTimestamp).toLocaleString() : "—"}</dd></div>
+          <div><dt>Source Wallet</dt><dd>{transaction.walletProfileId}</dd></div>
           <div><dt>Amount</dt><dd>{transaction.amount}</dd></div>
-          <div><dt>Network</dt><dd>{transaction.network}</dd></div>
+          <div><dt>Network</dt><dd>{transaction.networkType}</dd></div>
         </dl>
         <section className="drawer-card">
           <div className="drawer-card-head"><span>Transaction Hash</span><button type="button"><Copy size={16} /> Copy</button></div>
-          <code>{transaction.hash}</code>
-        </section>
-        <section className="drawer-card">
-          <strong>Risk Evaluation</strong>
-          <DashboardRiskBadge risk={transaction.risk} />
-          <p>{transaction.risk === RiskLevel.High ? "Exceeds high-value threshold; untrusted recipient" : "Transaction matches expected patterns"}</p>
-        </section>
-        <section className="drawer-card">
-          <strong>Approval History</strong>
-          <p><i /> 2026-06-25 14:25 <span>Record submitted</span></p>
+          <code>{transaction.transactionHash ?? "—"}</code>
         </section>
       </aside>
     </div>
@@ -848,10 +746,33 @@ function TransactionDetailsDrawer({ transaction, onClose }: { transaction: Histo
 
 export function TransactionDetailsPage() {
   const { transactionId } = useParams();
-  const [tx, setTx] = useState<TransactionRecord | null>(null);
-  useEffect(() => { void transactionService.getTransaction(transactionId ?? "").then(setTx); }, [transactionId]);
+  const [tx, setTx] = useState<BackendTransactionResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!transactionId) return;
+    transactionApiClient
+      .getTransaction(transactionId)
+      .then(setTx)
+      .catch((error) => setLoadError(error instanceof Error ? error.message : "Failed to load transaction."));
+  }, [transactionId]);
+
+  if (loadError) return <div className="submit-notice danger"><TriangleAlert size={16} aria-hidden="true" /> {loadError}</div>;
   if (!tx) return <LoadingSkeleton rows={4} />;
-  return <div className="admin-page"><PageSection title="Transaction Details"><dl className="detail-list wide"><dt>Hash</dt><dd>{tx.hash}</dd><dt>Wallet</dt><dd>{tx.wallet}</dd><dt>Recipient</dt><dd>{tx.recipient}</dd><dt>Risk</dt><dd><StatusBadge status={`${tx.risk} Risk`} /></dd><dt>Approval</dt><dd>{tx.approvalStatus}</dd><dt>Timeline</dt><dd>Submitted → Evaluated → Awaiting action</dd></dl></PageSection></div>;
+
+  return (
+    <div className="admin-page">
+      <PageSection title="Transaction Details">
+        <dl className="detail-list wide">
+          <dt>Hash</dt><dd>{tx.transactionHash ?? "—"}</dd>
+          <dt>Wallet</dt><dd>{tx.walletProfileId}</dd>
+          <dt>Amount</dt><dd>{tx.amount}</dd>
+          <dt>Network</dt><dd>{tx.networkType}</dd>
+          <dt>Status</dt><dd><TransactionStatusBadge status={tx.transactionStatus} /></dd>
+        </dl>
+      </PageSection>
+    </div>
+  );
 }
 
 export function UserRiskSettingsPage() {
