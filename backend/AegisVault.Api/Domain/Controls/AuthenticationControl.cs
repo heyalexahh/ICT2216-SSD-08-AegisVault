@@ -86,7 +86,13 @@ namespace AegisVault.Api.Services.App
                 return new LoginResult(false, "Invalid email or password.");
             }
 
-            // 5. Successful Login — reset lockout state and any existing rate-limit counters.
+            // 5. Reject disabled or admin-locked accounts with the generic error so account status is never disclosed (FR-6.2, SFR-1.6, SFR-1.16). Checked after password verification so this path is indistinguishable from a wrong password.
+            if (user.AccountStatus == AccountStatus.DISABLED || user.AccountStatus == AccountStatus.LOCKED)
+            {
+                return new LoginResult(false, "Invalid email or password.");
+            }
+
+            // 6. Successful Login — reset lockout state and any existing rate-limit counters.
             // ResetCounterAsync is a no-op if the counter row doesn't exist yet (first successful
             // login has nothing to reset), so we don't need to persist fresh zero-count rows here.
             await _credentialMapper.UpdateFailedLoginCountAsync(user.UserId, 0);
