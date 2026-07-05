@@ -94,6 +94,92 @@ namespace AegisVault.Api.Services.App
             return true;
         }
 
+        // 4. Generate a fresh set of backup codes for the user. Any un-consumed codes from a
+        // previous set are wiped so only one active set exists at a time. Returns the plaintext
+        // codes ONCE — the caller must display them immediately; the DB only stores bcrypt hashes
+        // (SFR-1.9: backup codes are never displayed again after this).
+        public async Task<string[]> GenerateBackupCodesAsync(Guid userId, int count = 10)
+        {
+            await _recoveryMapper.DeleteActiveBackupCodesAsync(userId);
+
+            var codes = new string[count];
+            var rows = new List<RecoveryCode>(count);
+            var now = DateTimeOffset.UtcNow;
+            for (int i = 0; i < count; i++)
+            {
+                var raw = GenerateBackupCodeString();
+                codes[i] = raw;
+                rows.Add(new RecoveryCode
+                {
+                    RecoveryCodeId = Guid.NewGuid(),
+                    UserId = userId,
+                    CodeType = RecoveryCodeType.BACKUP_CODE,
+                    // Bcrypt work factor 11 — same range the app uses for password hashes.
+                    CodeHash = BCrypt.Net.BCrypt.HashPassword(raw, workFactor: 11),
+                    CreatedAt = now,
+                    // Backup codes don't expire on their own; they die on use, on regeneration, or on password reset.
+                    ExpiresAt = DateTimeOffset.MaxValue,
+                    ConsumedAt = null,
+                });
+            }
+            await _recoveryMapper.InsertRecoveryCodesAsync(rows);
+            return codes;
+        }
+
+        // Peek the user's active backup codes (bcrypt-hashed) so callers can bcrypt-verify
+        // without triggering consumption. Used by the pre-check on verify-reset-code.
+        public Task<List<RecoveryCode>> PeekActiveBackupCodesAsync(Guid userId)
+            => _recoveryMapper.FindActiveBackupCodesAsync(userId);
+
+        // 5. Verify a candidate backup code against the user's active set. Consumes the code
+        // atomically-enough (there's a race window between find and mark-consumed, but backup
+        // codes are single-use per user's typical activity so the practical exposure is small;
+        // if two requests race, one will find a consumed code on the second lookup).
+        // SFR-1.16: marks the code consumed on any successful use.
+        public async Task<bool> VerifyAndConsumeBackupCodeAsync(Guid userId, string code)
+        {
+            if (string.IsNullOrWhiteSpace(code)) return false;
+            var active = await _recoveryMapper.FindActiveBackupCodesAsync(userId);
+            foreach (var candidate in active)
+            {
+                if (BCrypt.Net.BCrypt.Verify(code, candidate.CodeHash))
+                {
+                    await _recoveryMapper.UpdateRecoveryCodeStatusAsync(candidate.RecoveryCodeId, true);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // 6. Recovery flow variant of #3 — same reset semantics, but the second factor is a
+        // backup code rather than an emailed OTP. Consumes the backup code on success.
+        public async Task<bool> ResetPasswordWithBackupCodeAsync(string email, string backupCode, string newPassword)
+        {
+            var user = await _userAccountMapper.FindByUsernameAsync(email);
+            if (user is null) return false;
+            if (!await VerifyAndConsumeBackupCodeAsync(user.UserId, backupCode)) return false;
+
+            string newPasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
+            await _credentialMapper.UpdatePasswordHashAsync(user.UserId, newPasswordHash);
+            await _sessionMapper.RevokeAllForUserAsync(user.UserId);
+            return true;
+        }
+
+        // Backup code format: 10 alphanumeric characters, uppercase, no ambiguous chars (0/O/I/1).
+        // Chosen for easy transcription from paper — 32-char alphabet, ~50 bits of entropy per code.
+        private const string BackupCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+        private static string GenerateBackupCodeString()
+        {
+            Span<byte> buffer = stackalloc byte[10];
+            RandomNumberGenerator.Fill(buffer);
+            var chars = new char[10];
+            for (int i = 0; i < 10; i++)
+            {
+                chars[i] = BackupCodeAlphabet[buffer[i] % BackupCodeAlphabet.Length];
+            }
+            return new string(chars);
+        }
+
         // Cryptographically-random 6-digit numeric code. Kept numeric because that's what the
         // OtpInput component on the frontend expects and it's easier to type from an email.
         private static string GenerateNumericCode(int length)

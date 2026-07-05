@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, Navigate } from "react-router-dom";
 import { Check, Download, Eye, EyeOff, ShieldAlert } from "lucide-react";
 import { OtpInput } from "../../../components/auth/OtpInput";
@@ -6,6 +6,8 @@ import { RegistrationProgress } from "../../../components/auth/RegistrationProgr
 import { AuthLayout } from "../../../layouts/AuthLayout";
 import { ApiError } from "../../../services/apiClient";
 import { authService, passwordRules } from "../../../services/authService";
+import { useAuth } from "../../../state/useAuth";
+import { Role } from "../../../types/domain";
 
 export function RegisterAccountPage() {
   const navigate = useNavigate();
@@ -105,23 +107,14 @@ export function RegisterAccountPage() {
 
 export function BackupCodesPageComplete() {
   const navigate = useNavigate();
-  const [codes, setCodes] = useState<string[]>([]);
+  const location = useLocation();
+  // Codes arrive in router state from TotpSetupPage. On refresh state is lost — codes can't
+  // be re-fetched (SFR-1.9: never redisplay backup codes after issuance), so we show a
+  // "codes already used or refreshed" note instead. User already has an active session at
+  // this point so this isn't a lockout, just a UX dead-end for that specific page.
+  const codes = ((location.state as { backupCodes?: string[] } | null)?.backupCodes) ?? [];
   const [confirmed, setConfirmed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    void authService.getRegistrationBackupCodes().then((next) => {
-      if (mounted) setCodes(next);
-    }).catch(() => {
-      if (mounted) setError("Complete two-factor setup before viewing backup codes.");
-    });
-    return () => {
-      mounted = false;
-      authService.clearRegistrationBackupCodes();
-    };
-  }, []);
 
   async function copyAll() {
     await navigator.clipboard?.writeText(codes.join("\n"));
@@ -138,9 +131,8 @@ export function BackupCodesPageComplete() {
     URL.revokeObjectURL(url);
   }
 
-  async function continueToComplete() {
+  function continueToComplete() {
     if (!confirmed) return;
-    await authService.completeRegistration();
     navigate("/register/complete");
   }
 
@@ -152,9 +144,8 @@ export function BackupCodesPageComplete() {
       <h1>Save your backup codes</h1>
       <p className="muted">These one-time codes will not be displayed again. Store them somewhere safe before continuing.</p>
       <p className="submit-notice warning"><ShieldAlert size={16} /> Each code can be used once if your authenticator is unavailable.</p>
-      {error && <p className="alert" role="alert">{error}</p>}
-      {!error && hasCodes && <div className="code-grid">{codes.map((code) => <code key={code}>{code}</code>)}</div>}
-      {!error && !hasCodes && <p className="status-note">Backup code issuance is not enabled yet. Continue with your authenticator app for now.</p>}
+      {hasCodes && <div className="code-grid">{codes.map((code) => <code key={code}>{code}</code>)}</div>}
+      {!hasCodes && <p className="alert" role="alert">Your backup codes are no longer available on this page. If you missed them, sign in and regenerate them from your account security settings.</p>}
       {hasCodes && (
         <div className="risk-actions">
           <button className="secondary-button inline-button" type="button" onClick={() => void copyAll()}>Copy All</button>
@@ -163,7 +154,7 @@ export function BackupCodesPageComplete() {
       )}
       {copied && <p className="status-note" role="status">Backup codes copied.</p>}
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I have stored these codes safely</label>
-      <button className="primary-button" type="button" disabled={!confirmed} onClick={() => void continueToComplete()}>Continue</button>
+      <button className="primary-button" type="button" disabled={!confirmed} onClick={continueToComplete}>Continue</button>
     </AuthLayout>
   );
 }
@@ -270,12 +261,102 @@ export function RecoveryVerifyPage() {
   );
 }
 
+// Recovery-flow: user forgot their password and doesn't have email access — they enter their
+// email + backup code, then set a new password. verify-reset-code accepts either an email OTP
+// or a backup code, so this hands off to the existing /recover/reset-password page with the
+// backup code as the "code" state field.
 export function BackupCodeRecoveryPage() {
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (!code.trim()) {
+      setError("Enter your backup code.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      await authService.verifyResetCode(email, code.trim().toUpperCase());
+      navigate("/recover/reset-password", { state: { email, code: code.trim().toUpperCase() } });
+    } catch {
+      setError("Invalid or already-used backup code.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
-    <AuthLayout title="Account Recovery" backTo="/login/2fa">
+    <AuthLayout title="Account Recovery" backTo="/recover">
       <h1>Use backup code</h1>
-      <p className="muted">Backup code recovery isn&apos;t available yet — use the email code flow.</p>
-      <Link className="primary-button" to="/recover">Send an email code instead</Link>
+      <p className="muted">Enter your email and a backup code you saved during 2FA setup. Each code works once.</p>
+      <form className="stack-form" onSubmit={handleSubmit} noValidate>
+        <label className="field">Email address
+          <input className="text-input" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label className="field">Backup code
+          <input className="text-input" autoComplete="one-time-code" placeholder="XXXXXXXXXX" value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} />
+        </label>
+        {error && <p className="alert" role="alert">{error}</p>}
+        <button className="primary-button" type="submit" disabled={isSubmitting}>{isSubmitting ? "Verifying..." : "Verify Backup Code"}</button>
+        <Link to="/recover">Send an email code instead</Link>
+      </form>
+    </AuthLayout>
+  );
+}
+
+// Login-flow: user has their password but lost their authenticator — they enter a backup code
+// as an alternative to the 6-digit TOTP. Backend's verify-totp accepts both when the pending
+// cookie is set, distinguishing by shape (6-digit vs 10-char). On success it swaps for a full
+// session and returns the user profile just like the TOTP path.
+export function LoginBackupCodePage() {
+  const { completeTotpLogin } = useAuth();
+  const navigate = useNavigate();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!code.trim()) {
+      setError("Enter your backup code.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      const { user } = await completeTotpLogin(code.trim().toUpperCase());
+      const destination = user.role === Role.Administrator ? "/admin/dashboard"
+        : user.role === Role.Auditor ? "/audit/overview"
+        : "/app/dashboard";
+      navigate(destination, { replace: true });
+    } catch {
+      setError("Invalid or already-used backup code.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <AuthLayout title="Sign In" backTo="/login/2fa">
+      <h1>Use backup code</h1>
+      <p className="muted">Enter a backup code you saved when you set up two-factor authentication. Each code works once.</p>
+      <form className="stack-form" onSubmit={handleSubmit} noValidate>
+        <label className="field">Backup code
+          <input className="text-input" autoComplete="one-time-code" placeholder="XXXXXXXXXX" value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} />
+        </label>
+        {error && <p className="alert" role="alert">{error}</p>}
+        <button className="primary-button" type="submit" disabled={isSubmitting}>{isSubmitting ? "Verifying..." : "Verify Backup Code"}</button>
+        <Link to="/login/2fa">Use authenticator app instead</Link>
+      </form>
     </AuthLayout>
   );
 }

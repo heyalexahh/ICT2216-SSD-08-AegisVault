@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
-import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, EyeOff, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, ShieldAlert, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
 import { EmptyState, ErrorState, LoadingSkeleton, Toast } from "../../../components/common/Feedback";
 import { PageSection } from "../../../components/common/SkeletonPrimitives";
 import { recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse, type WalletVerificationResult } from "../../../services/appServices";
@@ -615,7 +614,7 @@ function RecipientModal({ state, onClose, onSaved }: { state: RecipientModalStat
   );
 }
 
-type SubmitStep = "details" | "review" | "result" | "submitted";
+type SubmitStep = "details" | "review" | "submitting" | "result" | "submitted";
 type RecipientMode = "custom" | "trusted";
 
 // Backend NetworkType enum only supports these two testnets — narrower than

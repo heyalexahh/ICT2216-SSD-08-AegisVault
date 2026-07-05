@@ -58,10 +58,10 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         return authService.beginPasswordLogin({ email, password });
       },
       async completeTotpLogin(code: string) {
-        const loggedInUser = await authService.verifyLoginTotp(code);
-        setUser(loggedInUser);
-        window.localStorage.setItem(storageKey, JSON.stringify(loggedInUser));
-        return loggedInUser;
+        const outcome = await authService.verifyLoginTotp(code);
+        setUser(outcome.user);
+        window.localStorage.setItem(storageKey, JSON.stringify(outcome.user));
+        return outcome;
       },
       async logout() {
         await authService.logout();

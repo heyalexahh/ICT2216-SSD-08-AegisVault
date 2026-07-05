@@ -48,9 +48,11 @@ export function TotpSetupPage() {
     setSubmitting(true);
     setError(null);
     try {
-      await authService.verifyRegistrationTotp(codeValue);
+      const outcome = await authService.verifyRegistrationTotp(codeValue);
       setCode(createEmptyOtp());
-      navigate("/register/backup-codes");
+      // The backend returns the plaintext backup codes exactly once, right here.
+      // Pass them via router state so a page refresh drops them (SFR-1.9 — never redisplay).
+      navigate("/register/backup-codes", { state: { backupCodes: outcome.backupCodes ?? [] } });
     } catch {
       setError("Unable to verify this code. Check your authenticator app and try again.");
     } finally {

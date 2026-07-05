@@ -37,6 +37,15 @@ interface LoginResponseUser {
 
 interface LoginResponse {
   user: LoginResponseUser;
+  // Present only on the first-setup-completion response (when TOTP was just enrolled).
+  // Displayed once to the user and then dropped — never re-fetched (SFR-1.9).
+  backupCodes?: string[] | null;
+}
+
+export interface TotpVerifyResult {
+  user: CurrentUser;
+  // Populated only when the verify call completed initial TOTP enrolment. Otherwise null.
+  backupCodes: string[] | null;
 }
 
 interface TotpSetupResponse {
@@ -93,7 +102,7 @@ export const authService = {
     return { mustCompleteSetup: response.mustCompleteSetup === true };
   },
 
-  async verifyLoginTotp(code: string): Promise<CurrentUser> {
+  async verifyLoginTotp(code: string): Promise<TotpVerifyResult> {
     const response = await apiRequest<LoginResponse, { Code: string }>("/api/WebPortal/verify-totp", {
       method: "POST",
       body: { Code: code },
@@ -101,7 +110,10 @@ export const authService = {
     if (!response?.user) {
       throw new Error("Unable to complete two-factor verification.");
     }
-    return toCurrentUser(response.user);
+    return {
+      user: toCurrentUser(response.user),
+      backupCodes: response.backupCodes ?? null,
+    };
   },
 
   async beginRegistration(request: RegistrationRequest): Promise<void> {
@@ -125,21 +137,11 @@ export const authService = {
     };
   },
 
-  async verifyRegistrationTotp(code: string): Promise<void> {
-    await apiRequest<unknown, { Code: string }>("/api/WebPortal/verify-totp", {
-      method: "POST",
-      body: { Code: code },
-    });
-  },
-
-  // Backup codes are not implemented in this round. Returning [] keeps the UI page rendering
-  // without pretending real codes were issued.
-  async getRegistrationBackupCodes(): Promise<string[]> {
-    return [];
-  },
-
-  clearRegistrationBackupCodes(): void {
-    // no-op — backup codes are not stored client-side in the real flow.
+  // Setup-time verify. Returns the same shape as verifyLoginTotp — backupCodes will be
+  // non-null exactly on this first successful verification, because that's when the backend
+  // generates them.
+  async verifyRegistrationTotp(code: string): Promise<TotpVerifyResult> {
+    return authService.verifyLoginTotp(code);
   },
 
   async completeRegistration(): Promise<void> {

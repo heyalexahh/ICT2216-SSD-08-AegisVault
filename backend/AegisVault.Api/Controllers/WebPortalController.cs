@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Services.App;
+using BCrypt.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -148,7 +149,28 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
             }
+            // Try email-OTP first, then backup-code lookup. We do NOT consume the backup code
+            // here — the actual consume happens inside reset-password. Verify is just a
+            // pre-check so the UI can tell the user "your code is fine, now set a new password"
+            // before they've typed one.
             var valid = await _recoveryControl.VerifyResetCodeAsync(request.Email, request.Code);
+            if (!valid)
+            {
+                var user = await _accountControl.GetUserProfileAsync(request.Email);
+                if (user is not null)
+                {
+                    var candidate = request.Code.Trim().ToUpperInvariant();
+                    var active = await _recoveryControl.PeekActiveBackupCodesAsync(user.UserId);
+                    foreach (var bcode in active)
+                    {
+                        if (BCrypt.Net.BCrypt.Verify(candidate, bcode.CodeHash))
+                        {
+                            valid = true;
+                            break;
+                        }
+                    }
+                }
+            }
             if (!valid)
             {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
@@ -167,7 +189,11 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = PasswordRequirementsMessage });
             }
-            var success = await _recoveryControl.ResetPasswordAsync(request.Email, request.Code, request.NewPassword);
+            // SFR-1.13: accept either a valid email one-time code OR a valid unused backup code.
+            // Try the email-OTP path first (numeric, cheap SHA-256 lookup); fall back to the
+            // backup-code path (10 alphanumeric, bcrypt enumeration).
+            var success = await _recoveryControl.ResetPasswordAsync(request.Email, request.Code, request.NewPassword)
+                || await _recoveryControl.ResetPasswordWithBackupCodeAsync(request.Email, request.Code.Trim().ToUpperInvariant(), request.NewPassword);
             if (!success)
             {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
@@ -247,8 +273,17 @@ namespace AegisVault.Api.Controllers
 
             var (pendingUserId, pendingJti) = validation.Value;
 
-            var isValid = await _authControl.VerifyTotpAsync(pendingUserId, code);
-            if (!isValid)
+            // Snapshot TotpEnabled state BEFORE verification so we can detect the first-setup
+            // moment (was false → true) and auto-issue backup codes in the same response.
+            var credsBefore = await _credentialMapper.FindCredentialByUserIdAsync(pendingUserId);
+            var wasFirstSetup = credsBefore is not null && !credsBefore.TotpEnabled;
+
+            // Try the TOTP first (6-digit numeric), then fall back to backup code (10 alphanumeric).
+            // Detection is by shape: exactly 6 ASCII digits → TOTP; anything else → backup code path.
+            bool ok = LooksLikeTotp(code)
+                ? await _authControl.VerifyTotpAsync(pendingUserId, code)
+                : await _recoveryControl.VerifyAndConsumeBackupCodeAsync(pendingUserId, code.Trim().ToUpperInvariant());
+            if (!ok)
             {
                 return BadRequest(new { Error = "Invalid verification code." });
             }
@@ -258,6 +293,15 @@ namespace AegisVault.Api.Controllers
             {
                 ClearPendingCookie();
                 return Unauthorized();
+            }
+
+            // Issue backup codes exactly once, at the moment the user first completes TOTP setup.
+            // Later logins (TotpEnabled was already true) don't regenerate them — that would be
+            // both surprising and would silently invalidate the ones the user saved earlier.
+            string[]? backupCodes = null;
+            if (wasFirstSetup)
+            {
+                backupCodes = await _recoveryControl.GenerateBackupCodesAsync(pendingUserId);
             }
 
             // Revoke the pending session row and issue the full one atomically-enough — order matters
@@ -283,8 +327,19 @@ namespace AegisVault.Api.Controllers
                     displayName = user.DisplayName,
                     role = user.Role,
                     status = user.AccountStatus,
-                }
+                },
+                backupCodes,
             });
+        }
+
+        private static bool LooksLikeTotp(string? code)
+        {
+            if (string.IsNullOrEmpty(code) || code.Length != 6) return false;
+            foreach (var ch in code)
+            {
+                if (ch < '0' || ch > '9') return false;
+            }
+            return true;
         }
 
         [Authorize]
