@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, Navigate } from "react-router-dom";
 import { Check, Download, Eye, EyeOff, ShieldAlert } from "lucide-react";
+import { OtpInput } from "../../../components/auth/OtpInput";
 import { RegistrationProgress } from "../../../components/auth/RegistrationProgress";
 import { AuthLayout } from "../../../layouts/AuthLayout";
+import { ApiError } from "../../../services/apiClient";
 import { authService, passwordRules } from "../../../services/authService";
 
 export function RegisterAccountPage() {
@@ -18,25 +20,38 @@ export function RegisterAccountPage() {
   const [serverError, setServerError] = useState<string | null>(null);
 
   const ruleResults = useMemo(() => passwordRules.map((rule) => ({ ...rule, passed: rule.test(password) })), [password]);
+
+  // Real validity flags — used both by handleSubmit and by the display strings below. Keeping the
+  // check independent of `submitted` state avoids the classic setState-timing pitfall where
+  // reading `submitted` inside the same handler that just called setSubmitted(true) still sees
+  // the old value, so bad values could slip through on the first submit click.
+  const displayNameInvalid = !displayName.trim();
+  const emailInvalid = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const passwordInvalid = !ruleResults.every((rule) => rule.passed);
+  const confirmInvalid = password !== confirmPassword;
+  const termsInvalid = !acceptedTerms;
+  const isInvalid = displayNameInvalid || emailInvalid || passwordInvalid || confirmInvalid || termsInvalid;
+
   const errors = {
-    displayName: submitted && !displayName.trim() ? "Enter your display name." : "",
-    email: submitted && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? "Enter a valid email address." : "",
-    password: submitted && !ruleResults.every((rule) => rule.passed) ? "Use a password that meets every requirement." : "",
-    confirmPassword: submitted && password !== confirmPassword ? "Passwords must match." : "",
-    terms: submitted && !acceptedTerms ? "Acknowledge the security terms to continue." : "",
+    displayName: submitted && displayNameInvalid ? "Enter your display name." : "",
+    email: submitted && emailInvalid ? "Enter a valid email address." : "",
+    password: submitted && passwordInvalid ? "Use a password that meets every requirement." : "",
+    confirmPassword: submitted && confirmInvalid ? "Passwords must match." : "",
+    terms: submitted && termsInvalid ? "Acknowledge the security terms to continue." : "",
   };
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
     setServerError(null);
-    if (Object.values(errors).some(Boolean) || !displayName.trim() || !acceptedTerms || password !== confirmPassword) return;
+    if (isInvalid) return;
     setSubmitting(true);
     try {
       await authService.beginRegistration({ displayName, email, password });
       navigate("/register/2fa");
-    } catch {
-      setServerError("Unable to create the account right now. Try again in a moment.");
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Unable to create the account right now. Try again in a moment.";
+      setServerError(message);
     } finally {
       setSubmitting(false);
     }
@@ -129,34 +144,64 @@ export function BackupCodesPageComplete() {
     navigate("/register/complete");
   }
 
+  const hasCodes = codes.length > 0;
+
   return (
     <AuthLayout title="Create Account" backTo="/register/2fa">
       <RegistrationProgress currentStep={3} />
       <h1>Save your backup codes</h1>
       <p className="muted">These one-time codes will not be displayed again. Store them somewhere safe before continuing.</p>
       <p className="submit-notice warning"><ShieldAlert size={16} /> Each code can be used once if your authenticator is unavailable.</p>
-      {error ? <p className="alert" role="alert">{error}</p> : <div className="code-grid">{codes.map((code) => <code key={code}>{code}</code>)}</div>}
-      <div className="risk-actions">
-        <button className="secondary-button inline-button" type="button" onClick={() => void copyAll()} disabled={codes.length === 0}>Copy All</button>
-        <button className="secondary-button inline-button" type="button" onClick={downloadCodes} disabled={codes.length === 0}><Download size={16} /> Download Codes</button>
-      </div>
+      {error && <p className="alert" role="alert">{error}</p>}
+      {!error && hasCodes && <div className="code-grid">{codes.map((code) => <code key={code}>{code}</code>)}</div>}
+      {!error && !hasCodes && <p className="status-note">Backup code issuance is not enabled yet. Continue with your authenticator app for now.</p>}
+      {hasCodes && (
+        <div className="risk-actions">
+          <button className="secondary-button inline-button" type="button" onClick={() => void copyAll()}>Copy All</button>
+          <button className="secondary-button inline-button" type="button" onClick={downloadCodes}><Download size={16} /> Download Codes</button>
+        </div>
+      )}
       {copied && <p className="status-note" role="status">Backup codes copied.</p>}
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I have stored these codes safely</label>
-      <button className="primary-button" type="button" disabled={!confirmed || codes.length === 0} onClick={() => void continueToComplete()}>Continue</button>
+      <button className="primary-button" type="button" disabled={!confirmed} onClick={() => void continueToComplete()}>Continue</button>
     </AuthLayout>
   );
 }
 
 export function RecoveryRequestPage() {
-  const [sent, setSent] = useState(false);
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [isSubmitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      await authService.requestPasswordReset(email);
+      navigate("/recover/verify", { state: { email } });
+    } catch {
+      setError("Unable to submit the request. Try again in a moment.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <AuthLayout title="Account Recovery" backTo="/login">
       <h1>Recover account</h1>
-      <p className="muted">Enter your email address. If an account exists, recovery instructions will be sent.</p>
-      <form className="stack-form" onSubmit={(event) => { event.preventDefault(); setSent(true); }} noValidate>
-        <label className="field" htmlFor="recover-email">Email address<input id="recover-email" className="text-input" type="email" autoComplete="email" placeholder="you@example.com" /></label>
-        {sent && <p className="status-note" role="status">If this address is registered, a recovery code has been sent.</p>}
-        <Link className="primary-button" to="/recover/verify">Continue</Link>
+      <p className="muted">Enter your email address. If an account exists, a six-digit recovery code will be sent.</p>
+      <form className="stack-form" onSubmit={handleSubmit} noValidate>
+        <label className="field" htmlFor="recover-email">Email address
+          <input id="recover-email" className="text-input" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        {error && <p className="alert" role="alert">{error}</p>}
+        <button className="primary-button" type="submit" disabled={isSubmitting}>{isSubmitting ? "Sending..." : "Send Recovery Code"}</button>
         <Link to="/recover/backup-code">Use backup code instead</Link>
       </form>
     </AuthLayout>
@@ -164,16 +209,137 @@ export function RecoveryRequestPage() {
 }
 
 export function RecoveryVerifyPage() {
-  return <AuthLayout title="Account Recovery" backTo="/recover"><h1>Verify email OTP</h1><p className="muted">Enter the six-digit recovery code. Codes expire after 10 minutes.</p><form className="stack-form"><label className="field">Email recovery code<input className="text-input" aria-label="Email recovery code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" /></label><Link className="primary-button" to="/recover/reset-password">Verify Code</Link><button className="secondary-button" type="button">Resend code</button><Link to="/recover/backup-code">Use backup code instead</Link></form></AuthLayout>;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const email = (location.state as { email?: string } | null)?.email ?? "";
+  const [code, setCode] = useState(["", "", "", "", "", ""]);
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setSubmitting] = useState(false);
+  const [isResending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  const codeValue = code.join("");
+
+  if (!email) return <Navigate to="/recover" replace />;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (codeValue.length !== 6) {
+      setError("Enter the six-digit code from your email.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      await authService.verifyResetCode(email, codeValue);
+      navigate("/recover/reset-password", { state: { email, code: codeValue } });
+    } catch {
+      setError("Invalid or expired recovery code.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function resend() {
+    setResending(true);
+    setResent(false);
+    try {
+      await authService.requestPasswordReset(email);
+      setResent(true);
+    } catch {
+      setError("Unable to resend right now.");
+    } finally {
+      setResending(false);
+    }
+  }
+
+  return (
+    <AuthLayout title="Account Recovery" backTo="/recover">
+      <h1>Verify email OTP</h1>
+      <p className="muted">Enter the six-digit recovery code sent to {email}. Codes expire in 15 minutes.</p>
+      <form className="stack-form" onSubmit={handleSubmit} noValidate>
+        <label className="field">Email recovery code
+          <OtpInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={isSubmitting} />
+        </label>
+        {error && <p className="alert" role="alert">{error}</p>}
+        {resent && !error && <p className="status-note" role="status">A new code has been sent.</p>}
+        <button className="primary-button" type="submit" disabled={isSubmitting}>{isSubmitting ? "Verifying..." : "Verify Code"}</button>
+        <button className="secondary-button" type="button" onClick={() => void resend()} disabled={isResending}>{isResending ? "Sending..." : "Resend code"}</button>
+        <Link to="/recover/backup-code">Use backup code instead</Link>
+      </form>
+    </AuthLayout>
+  );
 }
 
 export function BackupCodeRecoveryPage() {
-  return <AuthLayout title="Account Recovery" backTo="/login/2fa"><h1>Use backup code</h1><p className="muted">Backup codes are single-use recovery factors.</p><form className="stack-form"><label className="field">Backup code<input className="text-input" aria-label="Backup code" placeholder="AV-XXXX-XXXX" /></label><Link className="primary-button" to="/recover/reset-password">Verify Backup Code</Link></form></AuthLayout>;
+  return (
+    <AuthLayout title="Account Recovery" backTo="/login/2fa">
+      <h1>Use backup code</h1>
+      <p className="muted">Backup code recovery isn&apos;t available yet — use the email code flow.</p>
+      <Link className="primary-button" to="/recover">Send an email code instead</Link>
+    </AuthLayout>
+  );
 }
 
 export function ResetPasswordPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const state = location.state as { email?: string; code?: string } | null;
+  const email = state?.email ?? "";
+  const code = state?.code ?? "";
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  return <AuthLayout title="Account Recovery" backTo="/recover/verify"><h1>Set new password</h1><p className="muted">All existing sessions will be signed out after recovery.</p><form className="stack-form"><label className="field">New password<span className="password-field"><input className="text-input" aria-label="New password" type={showPassword ? "text" : "password"} autoComplete="new-password" /><button className="icon-button" type="button" aria-label="Show or hide password" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span></label><label className="field">Confirm new password<input className="text-input" aria-label="Confirm new password" type={showPassword ? "text" : "password"} autoComplete="new-password" /></label><Link className="primary-button" to="/recover/complete">Reset Password</Link></form></AuthLayout>;
+  const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+
+  const ruleResults = useMemo(() => passwordRules.map((rule) => ({ ...rule, passed: rule.test(password) })), [password]);
+
+  if (!email || !code) return <Navigate to="/recover" replace />;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitted(true);
+    setServerError(null);
+    if (!ruleResults.every((rule) => rule.passed) || password !== confirmPassword) return;
+    setSubmitting(true);
+    try {
+      await authService.resetPassword(email, code, password);
+      navigate("/recover/complete", { replace: true });
+    } catch {
+      setServerError("Unable to reset your password. The code may have expired — request a new one.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const mismatch = submitted && password !== confirmPassword ? "Passwords must match." : "";
+  const missingRules = submitted && !ruleResults.every((rule) => rule.passed) ? "Use a password that meets every requirement." : "";
+
+  return (
+    <AuthLayout title="Account Recovery" backTo="/recover/verify">
+      <h1>Set new password</h1>
+      <p className="muted">All existing sessions will be signed out after recovery.</p>
+      <form className="stack-form" onSubmit={handleSubmit} noValidate>
+        <label className="field">New password
+          <span className="password-field">
+            <input className="text-input" aria-label="New password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+            <button className="icon-button" type="button" aria-label="Show or hide password" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+          </span>
+          {missingRules && <em role="alert">{missingRules}</em>}
+        </label>
+        <label className="field">Confirm new password
+          <input className="text-input" aria-label="Confirm new password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+          {mismatch && <em role="alert">{mismatch}</em>}
+        </label>
+        <ul className="password-checklist" aria-label="Password requirements">
+          {ruleResults.map((rule) => <li key={rule.id} className={rule.passed ? "passed" : ""}><Check size={14} />{rule.label}</li>)}
+        </ul>
+        {serverError && <p className="alert" role="alert">{serverError}</p>}
+        <button className="primary-button" type="submit" disabled={isSubmitting}>{isSubmitting ? "Resetting..." : "Reset Password"}</button>
+      </form>
+    </AuthLayout>
+  );
 }
 
 export function RecoveryCompletePage() {

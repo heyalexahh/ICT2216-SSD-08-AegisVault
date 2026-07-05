@@ -1,4 +1,4 @@
-import { backupCodes } from "../mocks/appFixtures";
+import { apiRequest } from "./apiClient";
 import { AccountStatus, type CurrentUser, Role } from "../types/domain";
 
 export interface LoginRequest {
@@ -25,123 +25,155 @@ export const passwordRules = [
   { id: "symbol", label: "Includes a symbol", test: (value: string) => /[^A-Za-z0-9]/.test(value) },
 ];
 
-const mockUsers: Record<Role, CurrentUser> = {
-  [Role.User]: {
-    id: "USR-0001",
-    displayName: "Standard User",
-    email: "user@example.com",
-    role: Role.User,
-    status: AccountStatus.Active,
-  },
-  [Role.Administrator]: {
-    id: "ADM-0001",
-    displayName: "Admin",
-    email: "admin@aegis.example",
-    role: Role.Administrator,
-    status: AccountStatus.Active,
-  },
-  [Role.Auditor]: {
-    id: "AUD-0001",
-    displayName: "Auditor",
-    email: "auditor@aegis.example",
-    role: Role.Auditor,
-    status: AccountStatus.Active,
-  },
-};
+// The backend serialises enums as UPPER_SNAKE. Map to the frontend's PascalCase enums here so
+// the rest of the app doesn't need to know.
+interface LoginResponseUser {
+  id: string;
+  displayName: string;
+  email: string;
+  role: string;
+  status: string;
+}
 
-let pendingLoginUser: CurrentUser | null = null;
-let pendingRegistration: RegistrationRequest | null = null;
-let registrationTotpVerified = false;
-let issuedBackupCodes: string[] = [];
+interface LoginResponse {
+  user: LoginResponseUser;
+}
 
-function assertMockMode() {
-  if (import.meta.env.VITE_USE_MOCK_API !== "true" || !import.meta.env.DEV) {
-    throw new Error("Authentication endpoints are not available.");
+interface TotpSetupResponse {
+  secret: string;
+  manualKey: string;
+  otpauthUri: string;
+}
+
+function normalizeRole(role: string): Role {
+  switch (role.toUpperCase()) {
+    case "ADMINISTRATOR": return Role.Administrator;
+    case "AUDITOR": return Role.Auditor;
+    default: return Role.User;
   }
 }
 
-function delay<T>(value: T, ms = 150): Promise<T> {
-  assertMockMode();
-  return new Promise((resolve) => window.setTimeout(() => resolve(structuredClone(value)), ms));
+function normalizeStatus(status: string): AccountStatus {
+  switch (status.toUpperCase()) {
+    case "LOCKED": return AccountStatus.Locked;
+    case "DISABLED": return AccountStatus.Disabled;
+    case "PENDING_VERIFICATION": return AccountStatus.PasswordResetRequired;
+    default: return AccountStatus.Active;
+  }
 }
 
-function selectMockUser(email: string): CurrentUser {
-  const normalized = email.trim().toLowerCase();
-  if (normalized.startsWith("admin")) return mockUsers.Administrator;
-  if (normalized.startsWith("auditor")) return mockUsers.Auditor;
-  return mockUsers.User;
+function toCurrentUser(payload: LoginResponseUser): CurrentUser {
+  return {
+    id: payload.id,
+    displayName: payload.displayName,
+    email: payload.email,
+    role: normalizeRole(payload.role),
+    status: normalizeStatus(payload.status),
+  };
+}
+
+// Password login always yields a pending cookie — never a full session. The response tells
+// the client whether the next step is /login/2fa (verify existing enrolment) or /register/2fa
+// (complete enrolment first).
+interface LoginResultResponse {
+  totpRequired: boolean;
+  mustCompleteSetup?: boolean;
+}
+
+export interface PasswordLoginResult {
+  mustCompleteSetup: boolean;
 }
 
 export const authService = {
-  async loginAs(role: Role): Promise<CurrentUser> {
-    assertMockMode();
-    if (role === Role.Administrator) return delay(mockUsers.Administrator);
-    if (role === Role.Auditor) return delay(mockUsers.Auditor);
-    return delay(mockUsers.User);
-  },
-
-  async beginPasswordLogin(request: LoginRequest): Promise<void> {
-    if (!request.email.trim() || !request.password) {
-      throw new Error("Invalid credentials.");
-    }
-    pendingLoginUser = selectMockUser(request.email);
-    await delay(undefined);
+  async beginPasswordLogin(request: LoginRequest): Promise<PasswordLoginResult> {
+    const response = await apiRequest<LoginResultResponse, LoginRequest>("/api/WebPortal/login", {
+      method: "POST",
+      body: request,
+    });
+    return { mustCompleteSetup: response.mustCompleteSetup === true };
   },
 
   async verifyLoginTotp(code: string): Promise<CurrentUser> {
-    if (!pendingLoginUser || !/^\d{6}$/.test(code)) {
-      throw new Error("Invalid verification code.");
+    const response = await apiRequest<LoginResponse, { Code: string }>("/api/WebPortal/verify-totp", {
+      method: "POST",
+      body: { Code: code },
+    });
+    if (!response?.user) {
+      throw new Error("Unable to complete two-factor verification.");
     }
-    const user = pendingLoginUser;
-    pendingLoginUser = null;
-    return delay(user);
+    return toCurrentUser(response.user);
   },
 
   async beginRegistration(request: RegistrationRequest): Promise<void> {
-    if (!request.displayName.trim() || !request.email.trim() || !passwordRules.every((rule) => rule.test(request.password))) {
-      throw new Error("Unable to create account.");
+    if (!passwordRules.every((rule) => rule.test(request.password))) {
+      throw new Error("Password does not meet the requirements.");
     }
-    pendingRegistration = request;
-    registrationTotpVerified = false;
-    issuedBackupCodes = [];
-    await delay(undefined);
+    await apiRequest<unknown, { Email: string; DisplayName: string; Password: string }>(
+      "/api/WebPortal/register",
+      { method: "POST", body: { Email: request.email, DisplayName: request.displayName, Password: request.password } },
+    );
+    // Register doesn't set a cookie — follow up with a login so /totp-setup is reachable.
+    // A brand-new user has TotpEnabled=false, so backend gives us a full session directly.
+    await authService.beginPasswordLogin({ email: request.email, password: request.password });
   },
 
   async getTotpSetup(): Promise<TotpSetup> {
-    return delay({
-      provisioningUri: "otpauth://totp/AegisVault:user@example.com?issuer=AegisVault",
-      manualKey: "AEGV 7K2M NP4R X9QT",
-    });
+    const response = await apiRequest<TotpSetupResponse>("/api/WebPortal/totp-setup", { method: "GET" });
+    return {
+      provisioningUri: response.otpauthUri,
+      manualKey: response.manualKey,
+    };
   },
 
   async verifyRegistrationTotp(code: string): Promise<void> {
-    if (code !== "123456") {
-      throw new Error("Invalid verification code.");
-    }
-    pendingRegistration ??= { displayName: "Preview User", email: "user@example.com", password: "PreviewPass!123" };
-    registrationTotpVerified = true;
-    await delay(undefined);
+    await apiRequest<unknown, { Code: string }>("/api/WebPortal/verify-totp", {
+      method: "POST",
+      body: { Code: code },
+    });
   },
 
+  // Backup codes are not implemented in this round. Returning [] keeps the UI page rendering
+  // without pretending real codes were issued.
   async getRegistrationBackupCodes(): Promise<string[]> {
-    if (!registrationTotpVerified) {
-      throw new Error("Two-factor verification is required.");
-    }
-    issuedBackupCodes = issuedBackupCodes.length > 0 ? issuedBackupCodes : backupCodes;
-    return delay(issuedBackupCodes);
+    return [];
   },
 
   clearRegistrationBackupCodes(): void {
-    issuedBackupCodes = [];
+    // no-op — backup codes are not stored client-side in the real flow.
   },
 
   async completeRegistration(): Promise<void> {
-    if (!registrationTotpVerified) {
-      throw new Error("Registration is incomplete.");
+    // Session is already established from beginRegistration; nothing to do server-side.
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await apiRequest<unknown>("/api/WebPortal/logout", { method: "POST" });
+    } catch {
+      // Swallow network errors so a stale local session can still be cleared.
     }
-    pendingRegistration = null;
-    registrationTotpVerified = false;
-    issuedBackupCodes = [];
-    await delay(undefined);
+  },
+
+  // Recovery flow: request → verify → reset. The backend always responds to /forgot-password
+  // with a generic success message (no user enumeration); errors here are network-only.
+  async requestPasswordReset(email: string): Promise<void> {
+    await apiRequest<unknown, { Email: string }>("/api/WebPortal/forgot-password", {
+      method: "POST",
+      body: { Email: email },
+    });
+  },
+
+  async verifyResetCode(email: string, code: string): Promise<void> {
+    await apiRequest<unknown, { Email: string; Code: string }>("/api/WebPortal/verify-reset-code", {
+      method: "POST",
+      body: { Email: email, Code: code },
+    });
+  },
+
+  async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+    await apiRequest<unknown, { Email: string; Code: string; NewPassword: string }>(
+      "/api/WebPortal/reset-password",
+      { method: "POST", body: { Email: email, Code: code, NewPassword: newPassword } },
+    );
   },
 };

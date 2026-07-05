@@ -20,6 +20,26 @@ export interface ApiRequestOptions<TBody> {
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "";
 
+// Paths that legitimately return 401 as part of their normal flow (login before TOTP,
+// verify-totp with wrong code, etc.). We must NOT trigger the session-expired redirect
+// on these, otherwise the auth pages get stuck in a reload loop.
+const AUTH_PATHS_ALLOWED_401 = [
+  "/api/WebPortal/login",
+  "/api/WebPortal/verify-totp",
+  "/api/WebPortal/logout",
+];
+
+type UnauthorizedHandler = () => void;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+// Called by AuthContext on mount. When a protected API call returns 401 (session cookie
+// expired / revoked while localStorage still says the user is authenticated), this handler
+// clears local state and hard-redirects to /session-expired so the user gets a friendly
+// page instead of a blank one.
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
+}
+
 export async function apiRequest<TResponse, TBody = unknown>(
   path: string,
   options: ApiRequestOptions<TBody> = {},
@@ -40,8 +60,21 @@ export async function apiRequest<TResponse, TBody = unknown>(
     response.headers.get("x-correlation-id") ?? response.headers.get("x-request-id") ?? undefined;
 
   if (!response.ok) {
+    let responseMessage: string | undefined;
+    try {
+      const payload = await response.clone().json() as { error?: string; message?: string; title?: string };
+      responseMessage = payload.error ?? payload.message ?? payload.title;
+    } catch {
+      responseMessage = undefined;
+    }
+
+    if (response.status === 401 && !AUTH_PATHS_ALLOWED_401.includes(path)) {
+      unauthorizedHandler?.();
+    }
+
     const message =
-      response.status === 401
+      responseMessage ??
+      (response.status === 401
         ? "Your session has expired. Please sign in again."
         : response.status === 403
           ? "You do not have permission to perform this action."
@@ -49,7 +82,7 @@ export async function apiRequest<TResponse, TBody = unknown>(
             ? "Too many requests. Please wait before trying again."
             : response.status >= 500
               ? "The service is temporarily unavailable."
-              : "The request could not be completed.";
+              : "The request could not be completed.");
     throw new ApiError(message, response.status, correlationId);
   }
 
