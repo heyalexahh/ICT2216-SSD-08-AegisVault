@@ -7,7 +7,7 @@ namespace AegisVault.Api.Domain.Controls;
 public class RiskEvaluationControl
 {
     private const string MediumRiskThreshold = "MEDIUM_RISK_THRESHOLD";
-    private const string HighRiskThreshold = "HIGH_RISK_THRESHOLD";
+    private const string HighValueTransactionThreshold = "HIGH_VALUE_TRANSACTION_THRESHOLD";
 
     private readonly iSystemRiskParametersReadMapper systemRiskParametersReadMapper;
     private readonly iUserRiskThresholdReadMapper userRiskThresholdReadMapper;
@@ -27,10 +27,10 @@ public class RiskEvaluationControl
     {
         var effectiveThresholds = await GetEffectiveThresholdsAsync(userId, cancellationToken);
         var medium = GetThreshold(effectiveThresholds, MediumRiskThreshold, 2500m);
-        var high = GetThreshold(effectiveThresholds, HighRiskThreshold, 7500m);
+        var high = GetThreshold(effectiveThresholds, HighValueTransactionThreshold, 10000m);
         var critical = high * 2m;
 
-        var riskLevel = record.Amount >= critical
+        var riskLevel = record.Amount > critical
             ? RiskLevel.CRITICAL
             : record.Amount >= high
                 ? RiskLevel.HIGH
@@ -55,7 +55,7 @@ public class RiskEvaluationControl
             ThresholdSnapshot = JsonSerializer.Serialize(new
             {
                 mediumRiskThreshold = medium,
-                highRiskThreshold = high,
+                highValueTransactionThreshold = high,
                 criticalRiskThreshold = critical
             }),
             IsCurrent = true,
