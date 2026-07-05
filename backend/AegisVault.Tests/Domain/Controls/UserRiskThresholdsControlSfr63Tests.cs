@@ -9,27 +9,25 @@ public class UserRiskThresholdsControlSfr63Tests
 {
     private static readonly Guid AdminId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    private UserRiskThresholdsControl CreateControl()
-        => new(new FakeSystemRiskParametersMapper(), new FakeUserRiskThresholdMapper());
+    private static SystemRiskParametersControl CreateControl()
+    {
+        var systemParameters = new FakeSystemRiskParametersMapper();
+        var userThresholds = new FakeUserRiskThresholdMapper();
+        return new SystemRiskParametersControl(systemParameters, systemParameters, userThresholds, userThresholds);
+    }
 
-    private Task UpdateOne(string code, string defaultValue, string? min, string? max)
+    private static Task UpdateOne(string code, string defaultValue, string? min, string? max)
         => CreateControl().UpdateSystemParametersAsync(
             AdminId,
             new[] { new UpdateSystemRiskParameterRequest(code, defaultValue, min, max) },
             CancellationToken.None);
 
     [Fact]
-    public async Task UpdateSystemParametersAsync_CriticalRiskThreshold_RejectsMaxAboveCeiling()
+    public async Task UpdateSystemParametersAsync_CriticalRiskThreshold_RejectsDirectUpdate()
     {
+        // CRITICAL_RISK_THRESHOLD is derived from HIGH_RISK_THRESHOLD and can never be set directly.
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => UpdateOne("CRITICAL_RISK_THRESHOLD", "10000", "1000", "5000000"));
-    }
-
-    [Fact]
-    public async Task UpdateSystemParametersAsync_CriticalRiskThreshold_RejectsMinBelowCeiling()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => UpdateOne("CRITICAL_RISK_THRESHOLD", "10000", "0", "50000"));
+            () => UpdateOne("CRITICAL_RISK_THRESHOLD", "10000", "1000", "50000"));
     }
 
     [Fact]
@@ -37,6 +35,13 @@ public class UserRiskThresholdsControlSfr63Tests
     {
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => UpdateOne("HIGH_RISK_THRESHOLD", "7500", "100", "2000000"));
+    }
+
+    [Fact]
+    public async Task UpdateSystemParametersAsync_HighValueThreshold_RejectsMinBelowFloor()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => UpdateOne("HIGH_VALUE_TRANSACTION_THRESHOLD", "10000", "0", "50000"));
     }
 
     [Fact]
@@ -49,13 +54,12 @@ public class UserRiskThresholdsControlSfr63Tests
             new UpdateSystemRiskParameterRequest("HIGH_VALUE_TRANSACTION_THRESHOLD", "10000", "1000", "50000"),
             new UpdateSystemRiskParameterRequest("MEDIUM_RISK_THRESHOLD", "2500", "100", "1000000"),
             new UpdateSystemRiskParameterRequest("HIGH_RISK_THRESHOLD", "7500", "100", "1000000"),
-            new UpdateSystemRiskParameterRequest("CRITICAL_RISK_THRESHOLD", "10000", "1000", "50000"),
             new UpdateSystemRiskParameterRequest("REPEATED_TRANSACTION_COUNT", "3", "1", "20"),
             new UpdateSystemRiskParameterRequest("REPEATED_ACTIVITY_WINDOW_HOURS", "24", "1", "720"),
         };
 
         var result = await control.UpdateSystemParametersAsync(AdminId, updates, CancellationToken.None);
 
-        Assert.Equal(6, result.Count);
+        Assert.Equal(5, result.Count);
     }
 }

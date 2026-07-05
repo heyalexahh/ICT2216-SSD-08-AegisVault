@@ -19,6 +19,15 @@ namespace AegisVault.Api.Services.App
             // _auditLog = auditLog;
         }
 
+        public Task<ReauthenticationChallenge> CreateChallengeAsync(
+            Guid userId,
+            Guid? transactionId,
+            ReauthPurpose purpose,
+            CancellationToken cancellationToken)
+        {
+            return InitiateChallengeAsync(userId, purpose, transactionId);
+        }
+
         // 1. Initiates a new reauthentication challenge (UML: Create/Manage)
         public async Task<ReauthenticationChallenge> InitiateChallengeAsync(Guid userId, ReauthPurpose purpose, Guid? transactionId = null)
         {

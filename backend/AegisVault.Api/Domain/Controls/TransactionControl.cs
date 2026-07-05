@@ -12,17 +12,20 @@ public class TransactionControl
     private readonly iRiskEvaluationReadMapper riskEvaluationReadMapper;
     private readonly RiskEvaluationControl riskEvaluationControl;
     private readonly iReauthentication reauthenticationControl;
+    private readonly INotificationSender notification;
 
     public TransactionControl(
         ITransactionRecordMapper transactionMapper,
         iRiskEvaluationReadMapper riskEvaluationReadMapper,
         RiskEvaluationControl riskEvaluationControl,
-        iReauthentication reauthenticationControl)
+        iReauthentication reauthenticationControl,
+        INotificationSender notification)
     {
         this.transactionMapper = transactionMapper;
         this.riskEvaluationReadMapper = riskEvaluationReadMapper;
         this.riskEvaluationControl = riskEvaluationControl;
         this.reauthenticationControl = reauthenticationControl;
+        this.notification = notification;
     }
 
     public async Task<TransactionResponse> SubmitTransactionAsync(
@@ -70,6 +73,16 @@ public class TransactionControl
                 record.TransactionId);
             pendingChallengeId = challenge.ReauthChallengeId;
         }
+
+        // FR-5.2
+        await notification.SendInAppNotificationAsync(
+            userId,
+            record.TransactionStatus == TransactionStatus.PENDING_APPROVAL
+                ? NotificationEventType.HIGH_RISK_TRANSACTION
+                : NotificationEventType.TRANSACTION_SUBMITTED,
+            "Transaction submitted",
+            $"Transaction {record.TransactionId} classified as {evaluation.RiskLevel}.",
+            cancellationToken);
 
         return ToResponse(record, evaluation.RiskLevel, evaluation.RiskScore, pendingChallengeId);
     }

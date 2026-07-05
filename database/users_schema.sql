@@ -57,7 +57,7 @@ CREATE TYPE users.notification_event_type AS ENUM (
 );
 
 CREATE TYPE users.notification_channel AS ENUM (
-	'IN_WEB',
+	'WEB',
 	'EMAIL'
 );
 
@@ -447,6 +447,7 @@ CREATE TABLE users.notifications (
 	retry_count INT NOT NULL DEFAULT 0,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	sent_at TIMESTAMPTZ,
+	failed_at TIMESTAMPTZ,
 	read_at TIMESTAMPTZ,
 
 	CONSTRAINT fk_notification_user
@@ -464,3 +465,13 @@ CREATE TABLE users.notifications (
 		REFERENCES users.wallet_profiles(wallet_profile_id)
 		ON DELETE SET NULL
 );
+
+CREATE INDEX idx_notifications_user_created_at
+	ON users.notifications(user_id, created_at DESC);
+
+CREATE INDEX idx_notifications_user_unread
+	ON users.notifications(user_id)
+	WHERE read_at IS NULL;
+
+CREATE INDEX idx_notifications_retry_candidates
+	ON users.notifications(channel, delivery_status, retry_count, created_at);

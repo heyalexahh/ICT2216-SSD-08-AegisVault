@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock3, Copy, Edit3, ExternalLink, Eye, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
 import { OtpInput } from "../../../components/auth/OtpInput";
 import { EmptyState, ErrorState, LoadingSkeleton, Toast } from "../../../components/common/Feedback";
+import { StaggeredCards } from "../../../components/common/Motion";
 import { PageSection } from "../../../components/common/SkeletonPrimitives";
 import { recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse, type WalletVerificationResult } from "../../../services/appServices";
 import { NotificationCategory, RiskLevel, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
@@ -75,10 +76,11 @@ export function UserDashboardPage() {
           <h2>Dashboard</h2>
         </div>
 
-        <div className="user-metric-grid">
+        <StaggeredCards className="user-metric-grid">
           <DashboardMetricCard title="Transactions This Month" value={String(data.metrics.monthTransactions)} detail="From backend records" tone="green" />
+          <DashboardMetricCard title="Pending High-Risk Reviews" value={String(data.metrics.pendingHighRisk)} detail="Require re-auth" tone="pink" />
           <DashboardMetricCard title="Active Wallets" value={String(data.metrics.activeWallets)} detail={`Across ${data.metrics.activeNetworks} network${data.metrics.activeNetworks === 1 ? "" : "s"}`} tone="blue" srLabel="Active Wallet Profiles" />
-        </div>
+        </StaggeredCards>
 
         <div className="user-chart-grid">
           <section className="panel user-activity-card" aria-labelledby="transaction-activity-title">
@@ -96,11 +98,11 @@ export function UserDashboardPage() {
               <div className="activity-axis">
                 {activityAxis.map((value) => <span key={value}>{formatActivityAxisValue(value, activityMode)}</span>)}
               </div>
-              {dailyActivity.map((day) => {
+              {dailyActivity.map((day, index) => {
                 const height = day.value === 0 ? 0 : Math.max((day.value / maxDailyActivity) * 132, 8);
                 return (
                 <div className="activity-month" key={day.key}>
-                  <span style={{ height: `${height}px` }} title={`${day.label}: ${formatActivityAxisValue(day.value, activityMode)}`} />
+                  <span style={{ height: `${height}px`, "--bar-index": index } as CSSProperties} title={`${day.label}: ${formatActivityAxisValue(day.value, activityMode)}`} />
                   <b>{day.label}</b>
                 </div>
                 );
@@ -1509,5 +1511,3 @@ function SessionCard({ session }: { session: { browser: string; os: string; loca
     </article>
   );
 }
-
-

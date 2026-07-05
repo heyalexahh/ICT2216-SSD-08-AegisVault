@@ -1,0 +1,384 @@
+:root {
+  --motion-duration-fast: 160ms;
+  --motion-duration: 220ms;
+  --motion-duration-slow: 420ms;
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-hover-scale: 1.02;
+  --motion-hover-bg: rgb(255 255 255 / 6%);
+  --motion-hover-shadow: 0 20px 52px rgb(0 0 0 / 30%);
+}
+
+@property --motion-sweep {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+.motion-page-enter {
+  min-width: 0;
+  animation: motionPageEnter var(--motion-duration-slow) var(--motion-ease-emphasized) both;
+}
+
+.motion-stagger {
+  display: grid;
+}
+
+.motion-stagger-item {
+  min-width: 0;
+  animation: motionCardEnter var(--motion-duration-slow) var(--motion-ease-emphasized) both;
+  animation-delay: calc(var(--motion-index, 0) * 100ms);
+}
+
+.motion-stagger-item > * {
+  height: 100%;
+  width: 100%;
+}
+
+.motion-interactive,
+.panel,
+.summary-card,
+.dashboard-metric,
+.wallet-card,
+.recipient-card,
+.session-card,
+.risk-setting-card,
+.audit-metric,
+.audit-detail-card,
+.drawer-card,
+.drawer-detail-card,
+.chart-card,
+.admin-card,
+.user-activity-card,
+.risk-distribution-card,
+.dashboard-history,
+.quick-submit-panel,
+.rail-spend-panel,
+.pending-card,
+.recent-security-card,
+.audit-trend-card,
+.audit-distribution-card,
+.audit-type-card,
+.audit-integrity-strip,
+button,
+.nav-link,
+.audit-row-link,
+.wallet-table-panel tbody tr,
+.history-table-panel tbody tr,
+.audit-table-panel tbody tr,
+.verification-history tbody tr,
+.export-history tbody tr,
+.dashboard-history tbody tr {
+  transition:
+    background-color var(--motion-duration) ease-in-out,
+    border-color var(--motion-duration) ease-in-out,
+    box-shadow var(--motion-duration) ease-in-out,
+    color var(--motion-duration) ease-in-out,
+    opacity var(--motion-duration) ease-in-out,
+    transform var(--motion-duration) ease-in-out;
+}
+
+.motion-interactive:hover,
+.summary-card:hover,
+.dashboard-metric:hover,
+.wallet-card:hover,
+.recipient-card:hover,
+.session-card:hover,
+.risk-setting-card:hover,
+.audit-metric:hover,
+.audit-detail-card:hover,
+.drawer-card:hover,
+.drawer-detail-card:hover,
+.chart-card:hover,
+.user-activity-card:hover,
+.risk-distribution-card:hover,
+.dashboard-history:hover,
+.rail-spend-panel:hover,
+.pending-card:hover,
+.recent-security-card:hover,
+.audit-trend-card:hover,
+.audit-distribution-card:hover,
+.audit-type-card:hover,
+.audit-integrity-strip:hover {
+  transform: translateY(-2px) scale(var(--motion-hover-scale));
+  box-shadow: var(--motion-hover-shadow);
+}
+
+button:hover,
+.nav-link:hover,
+.audit-row-link:hover {
+  background-color: var(--motion-hover-bg);
+}
+
+.wallet-table-panel tbody tr:hover,
+.history-table-panel tbody tr:hover,
+.audit-table-panel tbody tr:hover,
+.verification-history tbody tr:hover,
+.export-history tbody tr:hover,
+.dashboard-history tbody tr:hover {
+  background-color: rgb(255 255 255 / 4%);
+}
+
+.motion-chart-line {
+  stroke-dasharray: var(--motion-chart-length, 1000);
+  stroke-dashoffset: var(--motion-chart-length, 1000);
+  animation: motionChartDraw var(--motion-duration-slow) var(--motion-ease-standard) forwards;
+}
+
+.motion-chart-bar {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: motionBarGrow var(--motion-duration-slow) var(--motion-ease-emphasized) both;
+}
+
+.motion-chart-donut {
+  transform-origin: center;
+  animation: motionDonutSweep var(--motion-duration-slow) var(--motion-ease-emphasized) both;
+}
+
+.admin-dashboard-layout .panel,
+.user-chart-grid .panel,
+.dashboard-history,
+.dashboard-rail > section,
+.audit-trend-card,
+.audit-two-grid .panel,
+.audit-integrity-strip {
+  animation: motionWidgetSettle 520ms var(--motion-ease-emphasized) both;
+}
+
+.motion-bar-chart span,
+.activity-month span {
+  animation: motionVerticalBarReveal 760ms var(--motion-ease-emphasized) both;
+  animation-delay: calc(140ms + var(--bar-index, 0) * 85ms);
+  transform-origin: bottom;
+  will-change: clip-path, opacity;
+}
+
+.audit-horizontal-bar i {
+  animation: motionHorizontalBarReveal 720ms var(--motion-ease-emphasized) both;
+  animation-delay: calc(180ms + var(--bar-index, 0) * 75ms);
+  transform-origin: left;
+  will-change: clip-path, opacity;
+}
+
+.metric-sparkline,
+.rail-sparkline,
+.audit-area-chart {
+  animation: motionChartReveal 900ms var(--motion-ease-emphasized) both;
+  will-change: clip-path, opacity;
+}
+
+.metric-icon,
+.rail-icon {
+  animation: motionIconFloat 3.8s ease-in-out infinite;
+}
+
+.risk-donut,
+.audit-donut {
+  isolation: isolate;
+  overflow: hidden;
+  background: conic-gradient(rgb(255 255 255 / 9%) 0 100%);
+}
+
+.risk-donut::before,
+.audit-donut::before {
+  z-index: 1;
+}
+
+.risk-donut::after,
+.audit-donut::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  animation: motionDonutRadialSweep 950ms var(--motion-ease-emphasized) 180ms forwards;
+  -webkit-mask: conic-gradient(#000 0 var(--motion-sweep), transparent var(--motion-sweep) 100%);
+  mask: conic-gradient(#000 0 var(--motion-sweep), transparent var(--motion-sweep) 100%);
+}
+
+.risk-donut::after {
+  background: conic-gradient(var(--color-accent) 0 62%, var(--color-pink) 62% 89%, var(--color-danger) 89% 100%);
+}
+
+.audit-donut::after {
+  background: conic-gradient(var(--color-danger) 0 2%, var(--color-warning) 2% 10%, var(--color-info) 10% 33%, var(--color-accent) 33% 70%, #9696ae 70% 100%);
+}
+
+.risk-donut strong,
+.risk-donut span,
+.audit-donut strong,
+.audit-donut span {
+  z-index: 2;
+}
+
+@keyframes motionPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes motionCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes motionWidgetSettle {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes motionChartDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes motionVerticalBarReveal {
+  from {
+    opacity: 0;
+    clip-path: inset(100% 0 0 0 round 6px 6px 0 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 6px 6px 0 0);
+  }
+}
+
+@keyframes motionHorizontalBarReveal {
+  from {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0 round 999px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 999px);
+  }
+}
+
+@keyframes motionChartReveal {
+  from {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0 round 8px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 8px);
+  }
+}
+
+@keyframes motionDonutRadialSweep {
+  from {
+    --motion-sweep: 0%;
+    opacity: 0.35;
+  }
+  to {
+    --motion-sweep: 100%;
+    opacity: 1;
+  }
+}
+
+@keyframes motionIconFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes motionBarGrow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes motionDonutSweep {
+  from {
+    opacity: 0;
+    transform: rotate(-18deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-page-enter,
+  .motion-stagger-item,
+  .motion-chart-line,
+  .motion-chart-bar,
+  .motion-chart-donut,
+  .admin-dashboard-layout .panel,
+  .user-chart-grid .panel,
+  .dashboard-history,
+  .dashboard-rail > section,
+  .audit-trend-card,
+  .audit-two-grid .panel,
+  .audit-integrity-strip,
+  .motion-bar-chart span,
+  .activity-month span,
+  .audit-horizontal-bar i,
+  .metric-sparkline,
+  .rail-sparkline,
+  .audit-area-chart,
+  .metric-icon,
+  .rail-icon,
+  .risk-donut::after,
+  .audit-donut::after {
+    animation: none !important;
+  }
+
+  .motion-interactive:hover,
+  .summary-card:hover,
+  .dashboard-metric:hover,
+  .wallet-card:hover,
+  .recipient-card:hover,
+  .session-card:hover,
+  .risk-setting-card:hover,
+  .audit-metric:hover,
+  .audit-detail-card:hover,
+  .drawer-card:hover,
+  .drawer-detail-card:hover,
+  .chart-card:hover,
+  .user-activity-card:hover,
+  .risk-distribution-card:hover,
+  .dashboard-history:hover,
+  .rail-spend-panel:hover,
+  .pending-card:hover,
+  .recent-security-card:hover,
+  .audit-trend-card:hover,
+  .audit-distribution-card:hover,
+  .audit-type-card:hover,
+  .audit-integrity-strip:hover {
+    transform: none;
+  }
+
+  .risk-donut::after,
+  .audit-donut::after {
+    --motion-sweep: 100%;
+    opacity: 1;
+  }
+}

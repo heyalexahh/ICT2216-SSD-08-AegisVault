@@ -343,12 +343,13 @@ function riskFromTransaction(tx: TransactionApi): RiskLevel {
   if (tx.riskLevel === "CRITICAL") return RiskLevel.Critical;
   if (tx.riskLevel === "HIGH") return RiskLevel.High;
   if (tx.riskLevel === "MEDIUM") return RiskLevel.Medium;
+  if (tx.transactionStatus === "PENDING_APPROVAL" || tx.transactionStatus === "FLAGGED") return RiskLevel.High;
   return RiskLevel.Low;
 }
 
 function approvalStatusFromStatus(status: TransactionApi["transactionStatus"]): TransactionRecord["approvalStatus"] {
   if (status === "APPROVED" || status === "SUBMITTED") return "Successful";
-  if (status === "PENDING_APPROVAL") return "Needs Approval";
+  if (status === "PENDING_APPROVAL" || status === "FLAGGED") return "Needs Approval";
   if (status === "REJECTED") return "Cancelled";
   return "Pending";
 }
@@ -450,18 +451,147 @@ export const notificationService = {
   },
 };
 
+export interface AuditCount {
+  label: string;
+  count: number;
+}
+
+export interface AuditIntegritySummary {
+  totalEntries: number;
+  firstSequence: number | null;
+  latestSequence: number | null;
+  lastVerifiedSequence: number | null;
+  signingKey: string | null;
+  hashContinuity: string;
+  lastVerifiedAt: string | null;
+}
+
+export interface AuditHealthItem {
+  label: string;
+  value: string;
+}
+
+export interface AuditOverview {
+  total: number;
+  critical: number;
+  chainStatus: string;
+  latestAnchor: string | null;
+  latestAnchorDetail: string;
+  lastVerifiedAt: string | null;
+  failedAuthEvents: number;
+  highRiskApprovals: number;
+  exportActivity: number;
+  failedExportActivity: number;
+  auditorAccessActivity: number;
+  events: AuditEvent[];
+  attentionEvents: AuditEvent[];
+  severityDistribution: AuditCount[];
+  eventTypeDistribution: AuditCount[];
+  integrity: AuditIntegritySummary;
+  health: AuditHealthItem[];
+}
+
+interface AuditLogListResponse {
+  items: AuditEvent[];
+  total: number;
+}
+
+export interface AuditVerificationRecord {
+  reference: string;
+  startedBy: string;
+  scope: string;
+  range: string;
+  startTime: string;
+  duration: string;
+  result: string;
+  failedSequence: string;
+}
+
+export interface AuditExportRecord {
+  reference: string;
+  requestedBy: string;
+  purpose: string;
+  dateRange: string;
+  records: number;
+  created: string;
+  expires: string | null;
+  status: string;
+}
+
 export const auditService = {
-  getOverview: () => delay({ events: auditEvents, total: 1036, critical: 23, chainStatus: "Healthy", latestAnchor: "ANC-042" }),
-  getLogs: (): Promise<AuditEvent[]> => delay(auditEvents),
-  getLog: (auditId: string): Promise<AuditEvent> => delay(auditEvents.find((event) => event.id === auditId) ?? auditEvents[0]),
-  getVerificationHistory: () => delay([{ reference: "VER-042", scope: "Entire Chain", range: "1-1056", result: "Successful", duration: "18s", failedSequence: "-" }]),
+  getOverview(): Promise<AuditOverview> {
+    if (isTestEnv) {
+      return delay({
+        events: auditEvents,
+        attentionEvents: auditEvents.slice(0, 3),
+        total: 1036,
+        critical: 23,
+        chainStatus: "Healthy",
+        latestAnchor: "ANC-042",
+        latestAnchorDetail: "Seq 1000-1056 | Jun 27",
+        lastVerifiedAt: "2026-06-27T09:00:00Z",
+        failedAuthEvents: 47,
+        highRiskApprovals: 31,
+        exportActivity: 8,
+        failedExportActivity: 0,
+        auditorAccessActivity: 94,
+        severityDistribution: [
+          { label: "Critical", count: 23 },
+          { label: "High", count: 87 },
+          { label: "Medium", count: 234 },
+          { label: "Low", count: 398 },
+          { label: "Informational", count: 294 },
+        ],
+        eventTypeDistribution: [
+          { label: "Authentication", count: 920 },
+          { label: "Tx Risk Evaluation", count: 800 },
+          { label: "High-Risk Approval", count: 720 },
+          { label: "Administration", count: 610 },
+          { label: "Audit Access", count: 540 },
+          { label: "Other", count: 420 },
+        ],
+        integrity: {
+          totalEntries: 1056,
+          firstSequence: 1,
+          latestSequence: 1056,
+          lastVerifiedSequence: 1056,
+          signingKey: "KEY-2026-001",
+          hashContinuity: "Intact",
+          lastVerifiedAt: "2026-06-27T09:00:00Z",
+        },
+        health: [
+          { label: "Audit Service", value: "Operational" },
+          { label: "Audit Database Connection", value: "Operational" },
+        ],
+      });
+    }
+    return apiRequest<AuditOverview>("/api/audit/overview");
+  },
+  getLogs(): Promise<AuditEvent[]> {
+    if (isTestEnv) return delay(auditEvents);
+    return apiRequest<AuditLogListResponse>("/api/audit/logs?pageSize=500").then((response) => response.items);
+  },
+  getLog(auditId: string): Promise<AuditEvent> {
+    if (isTestEnv) return delay(auditEvents.find((event) => event.id === auditId) ?? auditEvents[0]);
+    return apiRequest<AuditEvent>(`/api/audit/logs/${encodeURIComponent(auditId)}`);
+  },
+  markReviewed(auditId: string): Promise<AuditEvent> {
+    return apiRequest<AuditEvent>(`/api/audit/logs/${encodeURIComponent(auditId)}/mark-reviewed`, { method: "POST" });
+  },
+  getVerificationHistory(): Promise<AuditVerificationRecord[]> {
+    if (isTestEnv) return delay([{ reference: "VER-042", startedBy: "AUD-0001", scope: "Entire Chain", range: "1-1056", startTime: "2026-06-27T09:00:00Z", result: "Successful", duration: "18s", failedSequence: "-" }]);
+    return apiRequest<AuditVerificationRecord[]>("/api/audit/verifications");
+  },
   previewExport: () => delay({ recordCount: 142, sequenceRange: "#914-#1056", signatures: 142, anchors: 4, size: "2.4 MB" }),
   generateExport: (purpose: string) => {
     const item = { reference: `EXP-2026-00${mutableExports.length + 1}`, purpose, records: 142, created: "2026-06-28", expires: "2026-07-28", status: "Ready" };
     mutableExports = [item, ...mutableExports];
     return delay(item);
   },
-  getExports: () => delay(mutableExports),
+  getExports(): Promise<AuditExportRecord[]> {
+    if (isTestEnv) return delay(mutableExports.map((item) => ({ ...item, requestedBy: "AUD-0001", dateRange: "All" })));
+    return apiRequest<AuditExportRecord[]>("/api/audit/exports");
+  },
 };
 
 export const authSkeletonService = {

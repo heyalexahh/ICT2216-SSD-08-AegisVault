@@ -1,7 +1,10 @@
 using AegisVault.Api.Data.UnitOfWork;
+using AegisVault.Api.Data.Interfaces.Audit;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Data.Mappers.Audit;
 using AegisVault.Api.Data.Mappers.App;
 using AegisVault.Api.Domain.Controls;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
 using AegisVault.Api.Services.App;
@@ -40,8 +43,26 @@ appDbDataSourceBuilder.MapEnum<RiskLevel>("users.risk_level");
 appDbDataSourceBuilder.MapEnum<ApprovalStatus>("users.approval_status");
 var appDbDataSource = appDbDataSourceBuilder.Build();
 
+var auditDbDataSourceBuilder = new NpgsqlDataSourceBuilder(builder.Configuration.GetConnectionString("AuditDb"));
+auditDbDataSourceBuilder.EnableUnmappedTypes();
+auditDbDataSourceBuilder.MapEnum<AuditEventType>("audit.event_type");
+auditDbDataSourceBuilder.MapEnum<AuditSeverity>("audit.severity");
+auditDbDataSourceBuilder.MapEnum<AuditTargetType>("audit.target_type");
+auditDbDataSourceBuilder.MapEnum<AuditExportFormat>("audit.export_format");
+auditDbDataSourceBuilder.MapEnum<AuditExportStatus>("audit.export_status");
+auditDbDataSourceBuilder.MapEnum<AuditVerificationResult>("audit.verification_result");
+var auditDbDataSource = auditDbDataSourceBuilder.Build();
+
 builder.Services.AddDbContext<AuditDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("AuditDb")));
+    options.UseNpgsql(auditDbDataSource, npgsqlOptions =>
+    {
+        npgsqlOptions.MapEnum<AuditEventType>("audit.event_type");
+        npgsqlOptions.MapEnum<AuditSeverity>("audit.severity");
+        npgsqlOptions.MapEnum<AuditTargetType>("audit.target_type");
+        npgsqlOptions.MapEnum<AuditExportFormat>("audit.export_format");
+        npgsqlOptions.MapEnum<AuditExportStatus>("audit.export_status");
+        npgsqlOptions.MapEnum<AuditVerificationResult>("audit.verification_result");
+    }));
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(appDbDataSource, npgsqlOptions =>
@@ -93,6 +114,14 @@ builder.Services.AddScoped<ITransactionRecordMapper, TransactionRecordMapper>();
 builder.Services.AddScoped<iRiskEvaluationReadMapper, RiskEvaluationMapper>();
 builder.Services.AddScoped<iRiskEvaluationWriteMapper, RiskEvaluationMapper>();
 builder.Services.AddScoped<ITransactionApprovalMapper, TransactionApprovalMapper>();
+
+// Audit and notification services.
+builder.Services.AddScoped<IAuditLogMapper, AuditLogMapper>();
+builder.Services.AddScoped<IAuditAnchorMapper, AuditAnchorMapper>();
+builder.Services.AddScoped<IAuditExportMapper, AuditExportMapper>();
+builder.Services.AddScoped<IAuditVerificationMapper, AuditVerificationMapper>();
+builder.Services.AddScoped<INotificationMapper, NotificationMapper>();
+builder.Services.AddScoped<INotificationSender, NotificationControl>();
 
 // Function 3 - Wallet & Trusted Recipient management (UC-04, UC-05).
 builder.Services.AddScoped<IWalletProfileMapper, WalletProfileMapper>();
