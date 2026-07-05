@@ -437,6 +437,7 @@ public class AppDbContext : DbContext
             entity.Property(notification => notification.RetryCount).HasColumnName("retry_count");
             entity.Property(notification => notification.CreatedAt).HasColumnName("created_at");
             entity.Property(notification => notification.SentAt).HasColumnName("sent_at");
+            entity.Property(notification => notification.FailedAt).HasColumnName("failed_at");
             entity.Property(notification => notification.ReadAt).HasColumnName("read_at");
             entity.HasOne(notification => notification.User).WithMany(user => user.Notifications).HasForeignKey(notification => notification.UserId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(notification => notification.RelatedTransaction).WithMany(transaction => transaction.Notifications).HasForeignKey(notification => notification.RelatedTransactionId).OnDelete(DeleteBehavior.SetNull);
