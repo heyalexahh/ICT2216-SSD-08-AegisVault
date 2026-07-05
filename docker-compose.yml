@@ -29,6 +29,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "5000"
+      Jwt__Issuer: "${JWT_ISSUER:-AegisVault}"
+      Jwt__Audience: "${JWT_AUDIENCE:-AegisVault}"
+      Jwt__SigningKey: "${JWT_SIGNING_KEY:-dev-only-signing-key-change-me-64-chars-minimum-1234567890abcdef}"
       ConnectionStrings__AppDb: "Host=db-app;Port=5432;Database=aegisvault;Username=aegis;Password=${APP_DB_PASSWORD:-devpassword}"
       ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_writer;Password=${AUDIT_WRITER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditwriterpassword}}"
       ConnectionStrings__AuditReaderDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_reader;Password=${AUDIT_READER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditreaderpassword}}"

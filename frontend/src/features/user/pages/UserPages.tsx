@@ -4,8 +4,8 @@ import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, Circl
 import { EmptyState, ErrorState, LoadingSkeleton, Toast } from "../../../components/common/Feedback";
 import { StaggeredCards } from "../../../components/common/Motion";
 import { PageSection } from "../../../components/common/SkeletonPrimitives";
-import { recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse, type WalletVerificationResult } from "../../../services/appServices";
-import { NotificationCategory, RiskLevel, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
+import { notificationService, recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse, type WalletVerificationResult } from "../../../services/appServices";
+import { NotificationCategory, RiskLevel, SeverityLevel, type AppNotification, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
 import { StatusBadge } from "../../../components/common/StatusBadge";
 import type { PrivacySettings } from "../../../services/settingsService";
 import { useAuth } from "../../../state/useAuth";
@@ -1128,8 +1128,10 @@ function RiskSettingCard({ title, description, label, value, suffix, minLabel, m
 }
 
 export function UserNotificationsPage() {
-  const [items, setItems] = useState<NotificationPageItem[]>(notificationPageItems);
+  const [items, setItems] = useState<AppNotification[]>([]);
   const [filter, setFilter] = useState("All");
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const unreadCount = items.filter((item) => item.unread).length;
   const filters = [
@@ -1142,16 +1144,39 @@ export function UserNotificationsPage() {
   ];
   const filtered = filter === "All" ? items : filter === "Unread" ? items.filter((item) => item.unread) : items.filter((item) => item.category === filter);
 
-  function markAll() {
-    setItems((current) => current.map((item) => ({ ...item, unread: false })));
-    setToast("All notifications marked as read.");
+  async function loadNotifications() {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      setItems(await notificationService.getNotifications(1, 50));
+    } catch {
+      setLoadError("Notifications could not be loaded.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadNotifications();
+  }, []);
+
+  async function markRead(id: string) {
+    await notificationService.markNotificationAsRead(id);
+    setItems((current) => current.map((item) => item.id === id ? { ...item, unread: false } : item));
+  }
+
+  async function markAll() {
+    const unreadIds = items.filter((item) => item.unread).map((item) => item.id);
+    await Promise.all(unreadIds.map((id) => notificationService.markNotificationAsRead(id)));
+    await loadNotifications();
+    setToast("Visible notifications marked as read.");
   }
 
   return (
     <div className="notifications-page">
       <div className="notifications-summary">
         <span>{unreadCount} unread</span>
-        <button type="button" onClick={markAll}><Check size={16} /> Mark all as read</button>
+        <button type="button" onClick={markAll} disabled={!unreadCount || loading}><Check size={16} /> Mark visible as read</button>
       </div>
       <div className="notification-filters">
         {filters.map((item) => {
@@ -1164,48 +1189,30 @@ export function UserNotificationsPage() {
         })}
       </div>
       <div className="notification-page-list">
-        {filtered.length ? filtered.map((item) => <NotificationPageRow item={item} key={item.id} />) : <EmptyState title="No notifications in this category" />}
+        {loading && <LoadingSkeleton rows={5} />}
+        {!loading && loadError && <ErrorState title={loadError} />}
+        {!loading && !loadError && filtered.length ? filtered.map((item) => <NotificationPageRow item={item} key={item.id} onMarkRead={markRead} />) : null}
+        {!loading && !loadError && !filtered.length && <EmptyState title="No notifications in this category" />}
       </div>
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </div>
   );
 }
 
-interface NotificationPageItem {
-  id: string;
-  title: string;
-  legacyTitle?: string;
-  message: string;
-  category: NotificationCategory;
-  severity: "critical" | "warning" | "info";
-  timestamp: string;
-  unread: boolean;
-  actionLabel?: string;
-}
-
-const notificationPageItems: NotificationPageItem[] = [
-  { id: "np-1", title: "High-risk transaction approved", legacyTitle: "High-risk transaction pending", message: "Transaction record TX-2024-003 was approved after re-authentication.", category: NotificationCategory.Transactions, severity: "critical", timestamp: "2h ago", unread: true, actionLabel: "View transaction" },
-  { id: "np-2", title: "New login detected", message: "A login was recorded from a Chrome browser on Windows. If this was not you, review your sessions.", category: NotificationCategory.AccountSecurity, severity: "warning", timestamp: "3h ago", unread: true, actionLabel: "Review sessions" },
-  { id: "np-3", title: "Trusted recipient added", message: "A new trusted recipient was registered to your account.", category: NotificationCategory.WalletRecipients, severity: "info", timestamp: "1d ago", unread: true, actionLabel: "View recipients" },
-  { id: "np-4", title: "Wallet ownership verified", message: "Ledger Main wallet ownership has been successfully verified.", category: NotificationCategory.WalletRecipients, severity: "info", timestamp: "2d ago", unread: false },
-  { id: "np-5", title: "TOTP settings updated", message: "Your two-factor authentication configuration was modified. No action required if you made this change.", category: NotificationCategory.AccountSecurity, severity: "warning", timestamp: "3d ago", unread: false },
-  { id: "np-6", title: "Account recovery completed", message: "A password reset was completed for your account. All previous sessions were terminated.", category: NotificationCategory.AccountSecurity, severity: "critical", timestamp: "5d ago", unread: false },
-  { id: "np-7", title: "Password changed", message: "Your account password was updated successfully.", category: NotificationCategory.AccountSecurity, severity: "info", timestamp: "5d ago", unread: false },
-  { id: "np-8", title: "System maintenance scheduled", message: "Planned maintenance is scheduled. No service interruption is expected.", category: NotificationCategory.System, severity: "info", timestamp: "1w ago", unread: false },
-];
-
-function NotificationPageRow({ item }: { item: NotificationPageItem }) {
+function NotificationPageRow({ item, onMarkRead }: { item: AppNotification; onMarkRead: (id: string) => Promise<void> }) {
+  const severityClass = item.severity === SeverityLevel.Critical ? "critical" : item.severity === SeverityLevel.High || item.severity === SeverityLevel.Medium ? "warning" : "info";
+  const actionTo = item.category === NotificationCategory.Transactions ? "/app/transactions" : item.category === NotificationCategory.WalletRecipients ? "/app/recipients" : "/app/security";
   return (
-    <article className={`notification-page-row ${item.severity} ${item.unread ? "unread" : ""}`}>
+    <article className={`notification-page-row ${severityClass} ${item.unread ? "unread" : ""}`}>
       <div>
-        <h2>{item.unread && <i />} {item.title}{item.legacyTitle && <span className="sr-only">{item.legacyTitle}</span>}</h2>
+        <h2>{item.unread && <i />} {item.title}</h2>
         <p>{item.message}</p>
         <span>{item.timestamp}</span>
-        {item.actionLabel && <Link to={item.category === NotificationCategory.Transactions ? "/app/transactions" : item.category === NotificationCategory.WalletRecipients ? "/app/recipients" : "/app/security"}>{item.actionLabel}</Link>}
+        {item.actionLabel && <Link to={actionTo}>{item.actionLabel}</Link>}
       </div>
       <aside>
         <span>{item.severity}</span>
-        {item.unread && <Check size={16} />}
+        {item.unread && <button type="button" onClick={() => void onMarkRead(item.id)}><Check size={15} /> Mark read</button>}
       </aside>
     </article>
   );

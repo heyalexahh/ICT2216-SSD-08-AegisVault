@@ -92,3 +92,52 @@ export async function apiRequest<TResponse, TBody = unknown>(
 
   return (await response.json()) as TResponse;
 }
+
+export async function apiBlobRequest<TBody = unknown>(
+  path: string,
+  options: ApiRequestOptions<TBody> = {},
+): Promise<Blob> {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: options.method ?? "GET",
+    credentials: "include",
+    signal: options.signal,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+
+  const correlationId =
+    response.headers.get("x-correlation-id") ?? response.headers.get("x-request-id") ?? undefined;
+
+  if (!response.ok) {
+    let responseMessage: string | undefined;
+    try {
+      const payload = await response.clone().json() as { error?: string; message?: string; title?: string };
+      responseMessage = payload.error ?? payload.message ?? payload.title;
+    } catch {
+      responseMessage = undefined;
+    }
+
+    if (response.status === 401 && !AUTH_PATHS_ALLOWED_401.includes(path)) {
+      unauthorizedHandler?.();
+    }
+
+    const message =
+      responseMessage ??
+      (response.status === 401
+        ? "Your session has expired. Please sign in again."
+        : response.status === 403
+          ? "You do not have permission to perform this action."
+          : response.status === 429
+            ? "Too many requests. Please wait before trying again."
+            : response.status >= 500
+              ? "The service is temporarily unavailable."
+              : "The request could not be completed.");
+    throw new ApiError(message, response.status, correlationId);
+  }
+
+  return response.blob();
+}

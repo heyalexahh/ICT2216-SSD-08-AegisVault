@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 CREATE SCHEMA IF NOT EXISTS audit;
 
 CREATE TYPE audit.event_type AS ENUM (
@@ -61,8 +63,9 @@ CREATE TYPE audit.export_format AS ENUM (
 
 CREATE TYPE audit.export_status AS ENUM (
 	'PENDING',
-	'COMPLETED',
-	'FAILED'
+	'READY',
+	'FAILED',
+	'EXPIRED'
 );
 
 CREATE TYPE audit.verification_result AS ENUM (
@@ -137,7 +140,22 @@ ALTER TABLE audit.audit_anchor
 		REFERENCES audit.audit_log(audit_log_id)
 		ON DELETE SET NULL;
 
-CREATE TABLE audit.audit_export (
+CREATE TABLE audit.audit_log_reviews (
+	review_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	audit_log_id UUID NOT NULL,
+	reviewed_by_auditor_id UUID NOT NULL,
+	reviewed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	review_status VARCHAR(50) NOT NULL DEFAULT 'REVIEWED',
+	notes VARCHAR(500),
+
+	CONSTRAINT uq_audit_log_reviews_auditor UNIQUE (audit_log_id, reviewed_by_auditor_id),
+	CONSTRAINT fk_audit_log_reviews_log
+		FOREIGN KEY (audit_log_id)
+		REFERENCES audit.audit_log(audit_log_id)
+		ON DELETE RESTRICT
+);
+
+CREATE TABLE audit.audit_exports (
 	export_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 	start_audit_log_id UUID,
 	end_audit_log_id UUID,
@@ -146,8 +164,14 @@ CREATE TABLE audit.audit_export (
 	export_time TIMESTAMPTZ NOT NULL DEFAULT now(),
 	exported_by_auditor_id UUID NOT NULL,
 	filter_hash CHAR(64),
+	purpose VARCHAR(120) NOT NULL DEFAULT 'Audit evidence export',
+	case_ref VARCHAR(80),
+	filter_json JSONB NOT NULL DEFAULT '{}'::jsonb,
 	entry_count INT NOT NULL DEFAULT 0,
+	signature_count INT NOT NULL DEFAULT 0,
+	anchor_count INT NOT NULL DEFAULT 0,
 	export_file_hash CHAR(64) NOT NULL,
+	export_signature VARCHAR(256),
 	export_format audit.export_format NOT NULL,
 	export_status audit.export_status NOT NULL DEFAULT 'PENDING',
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -155,17 +179,17 @@ CREATE TABLE audit.audit_export (
 	expires_at TIMESTAMPTZ,
 	failure_reason VARCHAR(500),
 
-	CONSTRAINT fk_audit_export_start_log
+	CONSTRAINT fk_audit_exports_start_log
 		FOREIGN KEY (start_audit_log_id)
 		REFERENCES audit.audit_log(audit_log_id)
 		ON DELETE RESTRICT,
 
-	CONSTRAINT fk_audit_export_end_log
+	CONSTRAINT fk_audit_exports_end_log
 		FOREIGN KEY (end_audit_log_id)
 		REFERENCES audit.audit_log(audit_log_id)
 		ON DELETE RESTRICT,
 
-	CONSTRAINT ck_audit_export_range CHECK (
+	CONSTRAINT ck_audit_exports_range CHECK (
 		first_sequence_no IS NULL
 		OR last_sequence_no IS NULL
 		OR first_sequence_no <= last_sequence_no
@@ -211,11 +235,12 @@ CREATE INDEX idx_audit_log_event_type ON audit.audit_log(event_type);
 CREATE INDEX idx_audit_log_severity ON audit.audit_log(severity);
 CREATE INDEX idx_audit_log_target_type ON audit.audit_log(target_type);
 CREATE INDEX idx_audit_log_range ON audit.audit_log(sequence_no, timestamp);
+CREATE INDEX idx_audit_log_reviews_auditor ON audit.audit_log_reviews(reviewed_by_auditor_id);
 
 CREATE INDEX idx_audit_anchor_range ON audit.audit_anchor(first_sequence_no, last_sequence_no);
-CREATE INDEX idx_audit_export_auditor ON audit.audit_export(exported_by_auditor_id);
-CREATE INDEX idx_audit_export_status ON audit.audit_export(export_status);
-CREATE INDEX idx_audit_export_range ON audit.audit_export(first_sequence_no, last_sequence_no);
+CREATE INDEX idx_audit_exports_auditor ON audit.audit_exports(exported_by_auditor_id);
+CREATE INDEX idx_audit_exports_status ON audit.audit_exports(export_status);
+CREATE INDEX idx_audit_exports_range ON audit.audit_exports(first_sequence_no, last_sequence_no);
 CREATE INDEX idx_audit_verification_auditor ON audit.audit_verification(verified_by_auditor_id);
 CREATE INDEX idx_audit_verification_result ON audit.audit_verification(verification_result);
 CREATE INDEX idx_audit_verification_range ON audit.audit_verification(first_sequence_no, last_sequence_no);

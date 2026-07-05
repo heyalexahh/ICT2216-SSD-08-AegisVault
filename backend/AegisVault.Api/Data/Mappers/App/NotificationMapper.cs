@@ -20,6 +20,13 @@ public class NotificationMapper : INotificationMapper
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public Task<Notification?> FindAsync(Guid notificationId, CancellationToken cancellationToken)
+    {
+        return db.Notifications
+            .AsNoTracking()
+            .FirstOrDefaultAsync(notification => notification.NotificationId == notificationId, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Notification>> GetForUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken)
     {
         var skip = Math.Max(0, page - 1) * pageSize;
@@ -31,6 +38,20 @@ public class NotificationMapper : INotificationMapper
             .Skip(skip)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Notification>> GetForTransactionAsync(Guid transactionId, CancellationToken cancellationToken)
+    {
+        return await db.Notifications
+            .AsNoTracking()
+            .Where(notification => notification.RelatedTransactionId == transactionId)
+            .OrderByDescending(notification => notification.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<int> CountForUserAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        return db.Notifications.CountAsync(notification => notification.UserId == userId, cancellationToken);
     }
 
     public Task<int> CountUnreadAsync(Guid userId, CancellationToken cancellationToken)
@@ -52,6 +73,15 @@ public class NotificationMapper : INotificationMapper
         notification.ReadAt ??= readAt;
         await db.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    public Task<string?> GetUserEmailAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        return db.UserAccounts
+            .AsNoTracking()
+            .Where(user => user.UserId == userId)
+            .Select(user => user.Email)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<Notification>> GetRetryCandidatesAsync(int maxRetryCount, DateTimeOffset notAfter, int limit, CancellationToken cancellationToken)

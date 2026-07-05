@@ -162,4 +162,13 @@ export interface AuditEvent {
   review: "Reviewed" | "Unreviewed";
   previousHash: string;
   entryHash: string;
+  eventSummary?: string;
+  targetEntityType?: string | null;
+  targetEntityId?: string | null;
+  signatureStatus?: string | null;
+  signingKeyId?: string | null;
+  anchorReference?: string | null;
+  latestIntegrityVerificationResult?: string | null;
+  reviewStatus?: string;
+  reviewedAt?: string | null;
 }

@@ -6,13 +6,14 @@ import { renderAppAt } from "./testUtils";
 
 describe("completed skeleton routes", () => {
   it("renders required auth and recovery routes", async () => {
+    const user = userEvent.setup();
     renderAppAt("/register");
     expect(await screen.findByRole("heading", { name: /create your account/i })).toBeInTheDocument();
     cleanup();
     renderAppAt("/recover");
     expect(await screen.findByRole("heading", { name: /recover account/i })).toBeInTheDocument();
-    cleanup();
-    renderAppAt("/recover/verify");
+    await user.type(screen.getByLabelText(/email address/i), "alex@example.com");
+    await user.click(screen.getByRole("button", { name: /send recovery code/i }));
     expect(await screen.findByRole("heading", { name: /verify email otp/i })).toBeInTheDocument();
   });
 
@@ -27,9 +28,11 @@ describe("completed skeleton routes", () => {
   it("moves through the submit transaction skeleton", async () => {
     const user = userEvent.setup();
     renderAppAt("/app/transactions/submit", Role.User);
+    await user.type(await screen.findByLabelText(/amount/i), "1200");
+    await user.type(screen.getByLabelText(/transaction hash/i), "0xabc123");
     await user.click(await screen.findByRole("button", { name: /review transaction/i }));
     await user.click(screen.getByRole("button", { name: /confirm submission/i }));
-    expect(await screen.findByText(/risk score/i)).toBeInTheDocument();
+    expect(await screen.findByText(/risk level/i)).toBeInTheDocument();
   });
 
   it("only highlights Submit Transaction on the submit route", async () => {
@@ -57,7 +60,10 @@ describe("completed skeleton routes", () => {
     cleanup();
     renderAppAt("/audit/integrity", Role.Auditor);
     await user.click(await screen.findByRole("button", { name: /start verification/i }));
-    expect(screen.getByText(/current sequence/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /chain integrity confirmed/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /repair/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /override/i })).not.toBeInTheDocument();
     cleanup();
     renderAppAt("/audit/exports", Role.Auditor);
     await user.click(await screen.findByRole("button", { name: /preview export/i }));

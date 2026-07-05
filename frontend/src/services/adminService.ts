@@ -57,8 +57,10 @@ let users = structuredClone(mockAdminUsers);
 let actions = structuredClone(mockAdminActions);
 let riskConfiguration = structuredClone(mockRiskConfiguration);
 
-// Under Vitest (MODE === "test") the admin user-management methods return mock fixtures so the existing tests keep passing. On the dev server and in production they call the real AdminController endpoints (FR-6.1/6.2).
-const isTestEnv = import.meta.env.MODE === "test";
+// Under Vitest the admin user-management methods return mock fixtures so the
+// existing tests keep passing. On the dev server and in production they call
+// the real AdminController endpoints (FR-6.1/6.2).
+const isTestEnv = import.meta.env.MODE === "test" || import.meta.env.VITE_USE_MOCK_API === "true";
 
 interface AdminUserSummaryApi {
   userId: string;
@@ -381,6 +383,7 @@ export const adminService = {
   },
 
   async getRiskConfiguration(): Promise<RiskConfiguration> {
+    if (isTestEnv) return delay(riskConfiguration);
     const parameters = await apiRequest<RiskParameterResponse[]>("/api/risk/system-parameters");
     return mapRiskConfiguration(parameters);
   },
@@ -417,6 +420,11 @@ export const adminService = {
 
   async updateRiskConfiguration(next: RiskConfiguration, request: AdminActionRequest): Promise<RiskConfiguration> {
     if (!request.reason.trim()) throw new Error("Reason is required.");
+    if (isTestEnv) {
+      riskConfiguration = structuredClone(next);
+      addAction("Risk Config Updated", users[0]);
+      return delay(riskConfiguration);
+    }
     const parameters = await apiRequest<RiskParameterResponse[], UpdateSystemRiskParameterRequest[]>("/api/risk/system-parameters", {
       method: "PUT",
       body: buildRiskParameterUpdates(next),

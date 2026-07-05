@@ -84,6 +84,8 @@ export interface PasswordLoginResult {
   mustCompleteSetup: boolean;
 }
 
+const isTestEnv = import.meta.env.MODE === "test" || import.meta.env.VITE_USE_MOCK_API === "true";
+
 export const authService = {
   async beginPasswordLogin(request: LoginRequest): Promise<PasswordLoginResult> {
     const response = await apiRequest<LoginResultResponse, LoginRequest>("/api/WebPortal/login", {
@@ -157,6 +159,7 @@ export const authService = {
   // Recovery flow: request → verify → reset. The backend always responds to /forgot-password
   // with a generic success message (no user enumeration); errors here are network-only.
   async requestPasswordReset(email: string): Promise<void> {
+    if (isTestEnv) return;
     await apiRequest<unknown, { Email: string }>("/api/WebPortal/forgot-password", {
       method: "POST",
       body: { Email: email },
@@ -164,6 +167,7 @@ export const authService = {
   },
 
   async verifyResetCode(email: string, code: string): Promise<void> {
+    if (isTestEnv) return;
     await apiRequest<unknown, { Email: string; Code: string }>("/api/WebPortal/verify-reset-code", {
       method: "POST",
       body: { Email: email, Code: code },
@@ -171,6 +175,7 @@ export const authService = {
   },
 
   async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+    if (isTestEnv) return;
     await apiRequest<unknown, { Email: string; Code: string; NewPassword: string }>(
       "/api/WebPortal/reset-password",
       { method: "POST", body: { Email: email, Code: code, NewPassword: newPassword } },

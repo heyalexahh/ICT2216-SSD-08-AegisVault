@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Bell,
   CheckCheck,
@@ -23,7 +23,8 @@ import {
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { PageTransition } from "../common/Motion";
 import { useAuth } from "../../state/useAuth";
-import { Role } from "../../types/domain";
+import { Role, SeverityLevel, type AppNotification } from "../../types/domain";
+import { notificationService } from "../../services/appServices";
 
 interface NavItem {
   label: string;
@@ -117,10 +118,40 @@ export function AppShell({ role }: { role: Role }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [notificationOpen, setNotificationOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(3);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationPreview, setNotificationPreview] = useState<AppNotification[]>([]);
+  const [notificationLoading, setNotificationLoading] = useState(true);
+  const [notificationError, setNotificationError] = useState(false);
   const title = getPageTitle(location.pathname);
   const navItems = getNavItems(role);
   const notificationPath = role === Role.Administrator ? "/admin/notifications" : role === Role.Auditor ? "/audit/notifications" : "/app/notifications";
+
+  async function refreshNotifications() {
+    setNotificationLoading(true);
+    setNotificationError(false);
+    try {
+      const [count, items] = await Promise.all([
+        notificationService.getUnreadNotificationCount(),
+        notificationService.getNotifications(1, 4),
+      ]);
+      setUnreadCount(count);
+      setNotificationPreview(items);
+    } catch {
+      setNotificationError(true);
+    } finally {
+      setNotificationLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void refreshNotifications();
+  }, []);
+
+  async function markVisibleRead() {
+    const unreadIds = notificationPreview.filter((item) => item.unread).map((item) => item.id);
+    await Promise.all(unreadIds.map((id) => notificationService.markNotificationAsRead(id)));
+    await refreshNotifications();
+  }
 
   return (
     <div className="app-shell">
@@ -184,13 +215,23 @@ export function AppShell({ role }: { role: Role }) {
                 <div className="notification-popover" role="dialog" aria-label="Notifications">
                   <div className="notification-popover-head">
                     <h2>Notifications <span>{unreadCount}</span></h2>
-                    <button type="button" onClick={() => setUnreadCount(0)}><CheckCheck size={16} /> Mark all read</button>
+                    <button type="button" onClick={() => void markVisibleRead()} disabled={notificationPreview.every((item) => !item.unread)}><CheckCheck size={16} /> Mark shown read</button>
                   </div>
                   <div className="notification-popover-list">
-                    <NotificationPreview icon={<CircleAlert size={16} />} tone="danger" title="High-risk transaction approved" message="Transaction TX-2024-003 was approved after re-authentication." time="2h ago" unread />
-                    <NotificationPreview icon={<Shield size={16} />} tone="warning" title="New login detected" message="A login was recorded from Chrome on Windows." time="3h ago" unread />
-                    <NotificationPreview icon={<UserPlus size={16} />} tone="success" title="New trusted recipient added" message="A recipient was added to your trusted list." time="1d ago" unread />
-                    <NotificationPreview icon={<WalletCards size={16} />} tone="success" title="Wallet ownership verified" message="Ledger Main ownership has been verified." time="2d ago" />
+                    {notificationLoading && <p className="muted">Loading notifications...</p>}
+                    {notificationError && !notificationLoading && <p className="muted">Unable to load notifications.</p>}
+                    {!notificationLoading && !notificationError && notificationPreview.length === 0 && <p className="muted">No notifications yet.</p>}
+                    {!notificationLoading && !notificationError && notificationPreview.map((item) => (
+                      <NotificationPreview
+                        key={item.id}
+                        icon={notificationIcon(item)}
+                        tone={notificationTone(item)}
+                        title={item.title}
+                        message={item.message}
+                        time={item.timestamp}
+                        unread={item.unread}
+                      />
+                    ))}
                   </div>
                   <Link className="notification-view-all" to={notificationPath} onClick={() => setNotificationOpen(false)}>View all notifications →</Link>
                 </div>
@@ -210,6 +251,19 @@ export function AppShell({ role }: { role: Role }) {
       </main>
     </div>
   );
+}
+
+function notificationTone(item: AppNotification): "danger" | "warning" | "success" {
+  if (item.severity === SeverityLevel.Critical || item.severity === SeverityLevel.High) return "danger";
+  if (item.severity === SeverityLevel.Medium) return "warning";
+  return "success";
+}
+
+function notificationIcon(item: AppNotification) {
+  if (item.category === "Transactions") return <CircleAlert size={16} />;
+  if (item.category === "Wallet & Recipients") return <WalletCards size={16} />;
+  if (item.category === "Account Security") return <Shield size={16} />;
+  return <UserPlus size={16} />;
 }
 
 function NotificationPreview({ icon, tone, title, message, time, unread = false }: { icon: ReactNode; tone: "danger" | "warning" | "success"; title: string; message: string; time: string; unread?: boolean }) {

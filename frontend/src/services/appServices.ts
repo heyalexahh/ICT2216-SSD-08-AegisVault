@@ -1,10 +1,9 @@
 import { auditEvents, backupCodes, notifications, recipients, transactions, wallets } from "../mocks/appFixtures";
-import { apiRequest } from "./apiClient";
-import { RiskLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
+import { apiBlobRequest, apiRequest } from "./apiClient";
+import { NotificationCategory, RiskLevel, SeverityLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
 
 function assertMockMode() {
-  // Real endpoints for wallet/transaction/notification/audit data aren't wired yet, so mocks
-  // stay active in every build. Restore a VITE_USE_MOCK_API gate once real services exist.
+  // Mock fixture access is reserved for Vitest or an explicit VITE_USE_MOCK_API=true dev run.
 }
 
 function delay<T>(value: T, ms = 70): Promise<T> {
@@ -13,8 +12,9 @@ function delay<T>(value: T, ms = 70): Promise<T> {
 }
 
 let mutableNotifications = structuredClone(notifications);
-let mutableExports = [
-  { reference: "EXP-2026-001", purpose: "Quarterly compliance review", records: 142, created: "2026-06-20", expires: "2026-07-20", status: "Ready" },
+let mutableExports: AuditExportRecord[] = [
+  { exportId: "demo-export-ready", reference: "EXP-2026-001", requestedBy: "AUD-0001", purpose: "Quarterly compliance review", caseRef: "CASE-Q2-2026", dateRange: "#914-#1056", records: 142, signatureCount: 142, anchorCount: 4, created: "2026-06-20T08:45:00Z", expires: "2026-07-20T08:45:00Z", status: "READY", failureReason: null },
+  { exportId: "demo-export-failed", reference: "EXP-2026-002", requestedBy: "AUD-0001", purpose: "Incident review", caseRef: "CASE-IR-7", dateRange: "#900-#930", records: 31, signatureCount: 31, anchorCount: 2, created: "2026-06-21T14:00:00Z", expires: null, status: "FAILED", failureReason: "Seeded export failure for UI coverage." },
 ];
 
 export const userDashboardService = {
@@ -28,16 +28,17 @@ export const userDashboardService = {
         metrics: { activeWallets: 3, trustedRecipients: recipients.length, monthTransactions: 22, pendingHighRisk: 3 },
       });
     }
-    const [walletRows, recipientRows, transactionRows] = await Promise.all([
+    const [walletRows, recipientRows, transactionRows, alertRows] = await Promise.all([
       walletService.getWallets(),
       recipientService.getRecipients(),
       transactionService.getTransactions(),
+      notificationService.getNotifications(1, 3),
     ]);
     return {
       wallets: walletRows,
       recipients: recipientRows,
       transactions: transactionRows,
-      alerts: mutableNotifications.slice(0, 3),
+      alerts: alertRows,
       metrics: {
         activeWallets: walletRows.filter((wallet) => wallet.status === "Active").length,
         trustedRecipients: recipientRows.length,
@@ -48,9 +49,9 @@ export const userDashboardService = {
   },
 };
 
-// Under Vitest (MODE === "test") keep returning mock fixtures so the skeleton
-// route tests stay hermetic; on the dev server and in production hit the real API.
-const isTestEnv = import.meta.env.MODE === "test";
+// Under Vitest keep returning mock fixtures so the skeleton route tests stay
+// hermetic; on the dev server and in production hit the real API.
+const isTestEnv = import.meta.env.MODE === "test" || import.meta.env.VITE_USE_MOCK_API === "true";
 
 interface WalletProfileApi {
   walletProfileId: string;
@@ -325,6 +326,20 @@ export const transactionService = {
     return apiRequest<TransactionApi>(`/api/transactions/${transactionId}`).then(toTransactionRecord);
   },
   submitTransaction(input: SubmitTransactionInput): Promise<TransactionRecord> {
+    if (isTestEnv) {
+      return delay({
+        id: `tx-${Date.now()}`,
+        date: formatDate(input.transactionTimestamp),
+        wallet: input.walletProfileId,
+        recipient: "-",
+        amount: input.amount.toLocaleString(),
+        network: networkLabel(input.networkType),
+        risk: input.amount >= 10000 ? RiskLevel.High : RiskLevel.Low,
+        approvalStatus: input.amount >= 10000 ? "Needs Approval" : "Pending",
+        source: "Manual",
+        hash: input.transactionHash,
+      });
+    }
     return apiRequest<TransactionApi, SubmitTransactionInput>("/api/transactions", {
       method: "POST",
       body: input,
@@ -359,10 +374,68 @@ export interface UpdateUserRiskThresholdRequest {
 
 export const userRiskSettingsService = {
   getThresholds(userId: string): Promise<UserRiskThresholdResponse> {
+    if (isTestEnv) {
+      const now = new Date().toISOString();
+      return delay({
+        userId,
+        thresholds: [
+          {
+            parameterId: "mock-high-value",
+            parameterCode: "HIGH_VALUE_TRANSACTION_THRESHOLD",
+            parameterName: "High-Value Transaction Threshold",
+            effectiveValue: "10000",
+            systemDefaultValue: "10000",
+            minValue: "1000",
+            maxValue: "50000",
+            isUserOverride: false,
+            updatedAt: now,
+          },
+          {
+            parameterId: "mock-repeated-count",
+            parameterCode: "REPEATED_TRANSACTION_COUNT",
+            parameterName: "Repeated Transaction Count",
+            effectiveValue: "3",
+            systemDefaultValue: "3",
+            minValue: "1",
+            maxValue: "20",
+            isUserOverride: false,
+            updatedAt: now,
+          },
+          {
+            parameterId: "mock-time-window",
+            parameterCode: "REPEATED_ACTIVITY_WINDOW_HOURS",
+            parameterName: "Repeated Activity Window",
+            effectiveValue: "24",
+            systemDefaultValue: "24",
+            minValue: "1",
+            maxValue: "720",
+            isUserOverride: false,
+            updatedAt: now,
+          },
+        ],
+      });
+    }
     return apiRequest<UserRiskThresholdResponse>(`/api/users/${userId}/risk-thresholds`);
   },
 
   updateThresholds(userId: string, thresholds: UpdateUserRiskThresholdRequest[]): Promise<UserRiskThresholdResponse> {
+    if (isTestEnv) {
+      const now = new Date().toISOString();
+      return delay({
+        userId,
+        thresholds: thresholds.map((threshold) => ({
+          parameterId: `mock-${threshold.parameterCode.toLowerCase()}`,
+          parameterCode: threshold.parameterCode,
+          parameterName: threshold.parameterCode.replaceAll("_", " "),
+          effectiveValue: threshold.thresholdValue,
+          systemDefaultValue: threshold.thresholdValue,
+          minValue: threshold.parameterCode === "HIGH_VALUE_TRANSACTION_THRESHOLD" ? "1000" : "1",
+          maxValue: threshold.parameterCode === "HIGH_VALUE_TRANSACTION_THRESHOLD" ? "50000" : "720",
+          isUserOverride: true,
+          updatedAt: now,
+        })),
+      });
+    }
     return apiRequest<UserRiskThresholdResponse, UpdateUserRiskThresholdRequest[]>(`/api/users/${userId}/risk-thresholds`, {
       method: "PUT",
       body: thresholds,
@@ -371,16 +444,81 @@ export const userRiskSettingsService = {
 };
 
 export const notificationService = {
-  getNotifications: (): Promise<AppNotification[]> => delay(mutableNotifications),
-  markRead: (id: string) => {
+  async getNotifications(page = 1, pageSize = 20): Promise<AppNotification[]> {
+    if (isTestEnv) return delay(mutableNotifications.slice((page - 1) * pageSize, page * pageSize));
+    return apiRequest<NotificationListApiResponse>(`/api/notifications?page=${page}&pageSize=${pageSize}`)
+      .then((response) => response.items.map(toAppNotification));
+  },
+  async getUnreadNotificationCount(): Promise<number> {
+    if (isTestEnv) return delay(mutableNotifications.filter((item) => item.unread).length);
+    return apiRequest<{ count: number }>("/api/notifications/unread-count").then((response) => response.count);
+  },
+  markNotificationAsRead(id: string): Promise<void> {
+    if (!isTestEnv) {
+      return apiRequest<void>(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "PATCH" });
+    }
     mutableNotifications = mutableNotifications.map((item) => item.id === id ? { ...item, unread: false } : item);
     return delay(undefined);
+  },
+  markRead(id: string): Promise<void> {
+    return this.markNotificationAsRead(id);
   },
   markAllRead: () => {
     mutableNotifications = mutableNotifications.map((item) => ({ ...item, unread: false }));
     return delay(undefined);
   },
 };
+
+interface NotificationListApiResponse {
+  items: NotificationApiResponse[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+interface NotificationApiResponse {
+  notificationId: string;
+  eventType: string;
+  channel: string;
+  title: string;
+  maskedMessage: string;
+  deliveryStatus: string;
+  createdAt: string;
+  readAt: string | null;
+}
+
+function toAppNotification(row: NotificationApiResponse): AppNotification {
+  return {
+    id: row.notificationId,
+    category: notificationCategoryFromEvent(row.eventType),
+    title: row.title,
+    message: row.maskedMessage,
+    severity: notificationSeverityFromEvent(row.eventType),
+    timestamp: formatDate(row.createdAt),
+    unread: row.readAt == null,
+    actionLabel: notificationActionLabel(row.eventType),
+  };
+}
+
+function notificationCategoryFromEvent(eventType: string): AppNotification["category"] {
+  if (eventType.includes("TRANSACTION") || eventType.includes("RISK")) return NotificationCategory.Transactions;
+  if (eventType.includes("WALLET") || eventType.includes("RECIPIENT")) return NotificationCategory.WalletRecipients;
+  if (eventType.includes("PASSWORD") || eventType.includes("TOTP") || eventType.includes("LOGIN") || eventType.includes("ACCOUNT")) return NotificationCategory.AccountSecurity;
+  return NotificationCategory.System;
+}
+
+function notificationSeverityFromEvent(eventType: string): AppNotification["severity"] {
+  if (eventType.includes("FAILED") || eventType.includes("HIGH_RISK") || eventType.includes("RECOVERY")) return SeverityLevel.Critical;
+  if (eventType.includes("LOGIN") || eventType.includes("PASSWORD") || eventType.includes("TOTP")) return SeverityLevel.High;
+  return SeverityLevel.Info;
+}
+
+function notificationActionLabel(eventType: string): string | undefined {
+  if (eventType.includes("TRANSACTION") || eventType.includes("RISK")) return "View transactions";
+  if (eventType.includes("WALLET") || eventType.includes("RECIPIENT")) return "View wallets";
+  if (eventType.includes("PASSWORD") || eventType.includes("TOTP") || eventType.includes("LOGIN") || eventType.includes("ACCOUNT")) return "Review security";
+  return undefined;
+}
 
 export interface AuditCount {
   label: string;
@@ -425,9 +563,12 @@ export interface AuditOverview {
 interface AuditLogListResponse {
   items: AuditEvent[];
   total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface AuditVerificationRecord {
+  verificationId: string;
   reference: string;
   startedBy: string;
   scope: string;
@@ -438,15 +579,147 @@ export interface AuditVerificationRecord {
   failedSequence: string;
 }
 
+export interface AuditAnchorSummary {
+  anchorId: string;
+  reference: string;
+  anchorHeight: number;
+  firstSequenceNo: number;
+  lastSequenceNo: number;
+  anchorTime: string;
+  anchorHash: string;
+}
+
+export interface AuditVerificationSummary {
+  verificationId: string;
+  reference: string;
+  result: string;
+  firstSequenceNo: number | null;
+  lastSequenceNo: number | null;
+  checkedLogCount: number;
+  failedSequenceNo: number | null;
+  completedAt: string;
+  remarks: string | null;
+}
+
+export interface AuditIntegrityPageSummary {
+  totalEntries: number;
+  firstSequence: number | null;
+  latestSequence: number | null;
+  firstTimestamp: string | null;
+  latestTimestamp: string | null;
+  anchoredEntries: number;
+  anchorCount: number;
+  latestAnchor: AuditAnchorSummary | null;
+  lastVerification: AuditVerificationSummary | null;
+  chainStatus: string;
+}
+
+export interface AuditVerificationRunRequest {
+  scopeType: "ENTIRE_CHAIN" | "NEW_SINCE_LAST" | "CUSTOM_RANGE" | "DATE_RANGE";
+  firstSequenceNo?: number | null;
+  lastSequenceNo?: number | null;
+  from?: string | null;
+  to?: string | null;
+}
+
+export interface AuditIntegrityReport {
+  verificationId: string;
+  reference: string;
+  auditorId: string;
+  scopeType: string;
+  firstSequenceNo: number | null;
+  lastSequenceNo: number | null;
+  startedAt: string;
+  completedAt: string | null;
+  checkedLogCount: number;
+  result: string;
+  failedSequenceNo: number | null;
+  remarks: string | null;
+  latestAnchor: AuditAnchorSummary | null;
+  reportHash: string | null;
+}
+
+export interface AuditVerificationDetail {
+  verificationId: string;
+  reference: string;
+  scopeType: string;
+  firstSequenceNo: number | null;
+  lastSequenceNo: number | null;
+  startedAt: string;
+  completedAt: string | null;
+  checkedLogCount: number;
+  result: string;
+  failedSequenceNo: number | null;
+  remarks: string | null;
+  reportHash: string | null;
+  report: AuditIntegrityReport;
+}
+
 export interface AuditExportRecord {
+  exportId: string;
   reference: string;
   requestedBy: string;
   purpose: string;
+  caseRef: string | null;
   dateRange: string;
   records: number;
+  signatureCount: number;
+  anchorCount: number;
   created: string;
   expires: string | null;
   status: string;
+  failureReason: string | null;
+}
+
+export interface AuditExportSelectedFilters {
+  from: string | null;
+  to: string | null;
+  category: string;
+  severity: string;
+  format: string;
+  purpose: string;
+  caseRef: string | null;
+}
+
+export interface AuditExportPreview {
+  recordCount: number;
+  firstSequenceNo: number | null;
+  lastSequenceNo: number | null;
+  signatureCount: number;
+  anchorCount: number;
+  estimatedFileSize: string;
+  selectedFilters: AuditExportSelectedFilters;
+}
+
+export interface AuditExportCreateRequest {
+  purpose: string;
+  caseRef?: string | null;
+  from?: string | null;
+  to?: string | null;
+  category?: string | null;
+  severity?: string | null;
+  format: string;
+}
+
+export interface AuditExportDetail extends AuditExportRecord {
+  completed: string | null;
+  filterHash: string | null;
+  exportFileHash: string;
+  package?: unknown;
+}
+
+export interface AuditLogQueryParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  from?: string;
+  to?: string;
+  actor?: string;
+  actorRole?: string;
+  eventType?: string;
+  severity?: string;
+  result?: string;
+  integrityStatus?: string;
 }
 
 export const auditService = {
@@ -498,32 +771,205 @@ export const auditService = {
     }
     return apiRequest<AuditOverview>("/api/audit/overview");
   },
-  getLogs(): Promise<AuditEvent[]> {
-    if (isTestEnv) return delay(auditEvents);
-    return apiRequest<AuditLogListResponse>("/api/audit/logs?pageSize=500").then((response) => response.items);
+  getLogs(params: AuditLogQueryParams = {}): Promise<AuditLogListResponse> {
+    if (isTestEnv) {
+      const page = params.page ?? 1;
+      const pageSize = params.pageSize ?? auditEvents.length;
+      const filtered = auditEvents.filter((event) => auditEventMatchesQuery(event, params));
+      return delay({
+        items: filtered.slice((page - 1) * pageSize, page * pageSize),
+        total: filtered.length,
+        page,
+        pageSize,
+      });
+    }
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+    });
+    return apiRequest<AuditLogListResponse>(`/api/audit/logs${query.size ? `?${query.toString()}` : ""}`);
   },
   getLog(auditId: string): Promise<AuditEvent> {
     if (isTestEnv) return delay(auditEvents.find((event) => event.id === auditId) ?? auditEvents[0]);
     return apiRequest<AuditEvent>(`/api/audit/logs/${encodeURIComponent(auditId)}`);
   },
   markReviewed(auditId: string): Promise<AuditEvent> {
-    return apiRequest<AuditEvent>(`/api/audit/logs/${encodeURIComponent(auditId)}/mark-reviewed`, { method: "POST" });
+    if (isTestEnv) {
+      const found = auditEvents.find((event) => event.id === auditId) ?? auditEvents[0];
+      return delay({ ...found, review: "Reviewed", reviewStatus: "REVIEWED", reviewedAt: new Date().toISOString() });
+    }
+    return apiRequest<AuditEvent, { notes?: string }>(`/api/audit/logs/${encodeURIComponent(auditId)}/reviews`, {
+      method: "POST",
+      body: {},
+    });
   },
   getVerificationHistory(): Promise<AuditVerificationRecord[]> {
-    if (isTestEnv) return delay([{ reference: "VER-042", startedBy: "AUD-0001", scope: "Entire Chain", range: "1-1056", startTime: "2026-06-27T09:00:00Z", result: "Successful", duration: "18s", failedSequence: "-" }]);
+    if (isTestEnv) return delay([{ verificationId: "demo-verification", reference: "VER-042", startedBy: "AUD-0001", scope: "Entire Chain", range: "1-1056", startTime: "2026-06-27T09:00:00Z", result: "Successful", duration: "18s", failedSequence: "-" }]);
     return apiRequest<AuditVerificationRecord[]>("/api/audit/verifications");
   },
-  previewExport: () => delay({ recordCount: 142, sequenceRange: "#914-#1056", signatures: 142, anchors: 4, size: "2.4 MB" }),
-  generateExport: (purpose: string) => {
-    const item = { reference: `EXP-2026-00${mutableExports.length + 1}`, purpose, records: 142, created: "2026-06-28", expires: "2026-07-28", status: "Ready" };
+  getIntegritySummary(): Promise<AuditIntegrityPageSummary> {
+    if (isTestEnv) {
+      return delay({
+        totalEntries: 1056,
+        firstSequence: 1,
+        latestSequence: 1056,
+        firstTimestamp: "2026-06-01T08:00:00Z",
+        latestTimestamp: "2026-06-27T12:00:00Z",
+        anchoredEntries: 1056,
+        anchorCount: 42,
+        latestAnchor: {
+          anchorId: "demo-anchor",
+          reference: "ANC-042",
+          anchorHeight: 42,
+          firstSequenceNo: 1000,
+          lastSequenceNo: 1056,
+          anchorTime: "2026-06-27T09:00:00Z",
+          anchorHash: "demo",
+        },
+        lastVerification: {
+          verificationId: "demo-verification",
+          reference: "VER-20260627-DEMO",
+          result: "VALID",
+          firstSequenceNo: 1,
+          lastSequenceNo: 1056,
+          checkedLogCount: 1056,
+          failedSequenceNo: null,
+          completedAt: "2026-06-27T09:00:00Z",
+          remarks: "Audit chain integrity confirmed.",
+        },
+        chainStatus: "Healthy",
+      });
+    }
+    return apiRequest<AuditIntegrityPageSummary>("/api/audit/integrity/summary");
+  },
+  runVerification(request: AuditVerificationRunRequest): Promise<AuditVerificationDetail> {
+    if (isTestEnv) {
+      const now = new Date().toISOString();
+      const firstSequenceNo = request.firstSequenceNo ?? 1;
+      const lastSequenceNo = request.lastSequenceNo ?? 1056;
+      return delay({
+        verificationId: crypto.randomUUID(),
+        reference: `VER-${now.slice(0, 10).replaceAll("-", "")}-DEMO`,
+        scopeType: request.scopeType,
+        firstSequenceNo,
+        lastSequenceNo,
+        startedAt: now,
+        completedAt: now,
+        checkedLogCount: lastSequenceNo - firstSequenceNo + 1,
+        result: "VALID",
+        failedSequenceNo: null,
+        remarks: "Audit chain integrity confirmed.",
+        reportHash: "demo-report-hash",
+        report: {
+          verificationId: "demo",
+          reference: `VER-${now.slice(0, 10).replaceAll("-", "")}-DEMO`,
+          auditorId: "AUD-0001",
+          scopeType: request.scopeType,
+          firstSequenceNo,
+          lastSequenceNo,
+          startedAt: now,
+          completedAt: now,
+          checkedLogCount: lastSequenceNo - firstSequenceNo + 1,
+          result: "VALID",
+          failedSequenceNo: null,
+          remarks: "Audit chain integrity confirmed.",
+          latestAnchor: null,
+          reportHash: "demo-report-hash",
+        },
+      });
+    }
+    return apiRequest<AuditVerificationDetail, AuditVerificationRunRequest>("/api/audit/verifications", {
+      method: "POST",
+      body: request,
+    });
+  },
+  downloadVerificationReport(verificationId: string): Promise<Blob> {
+    if (isTestEnv) {
+      return delay(new Blob([JSON.stringify({ verificationId, result: "VALID" }, null, 2)], { type: "application/json" }));
+    }
+    return apiBlobRequest(`/api/audit/verifications/${encodeURIComponent(verificationId)}/report`);
+  },
+  previewExport(filters: AuditExportCreateRequest): Promise<AuditExportPreview> {
+    if (isTestEnv) {
+      return delay({
+        recordCount: 142,
+        firstSequenceNo: 914,
+        lastSequenceNo: 1056,
+        signatureCount: 142,
+        anchorCount: 4,
+        estimatedFileSize: "128.4 KB",
+        selectedFilters: {
+          from: filters.from ?? null,
+          to: filters.to ?? null,
+          category: filters.category || "All",
+          severity: filters.severity || "All",
+          format: filters.format || "JSON",
+          purpose: filters.purpose || "Audit evidence export",
+          caseRef: filters.caseRef || null,
+        },
+      });
+    }
+    const query = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+    });
+    return apiRequest<AuditExportPreview>(`/api/audit/exports/preview${query.size ? `?${query.toString()}` : ""}`);
+  },
+  generateExport(request: AuditExportCreateRequest): Promise<AuditExportDetail> {
+    if (isTestEnv) {
+      const now = new Date().toISOString();
+      const item = { exportId: crypto.randomUUID(), reference: `EXP-2026-00${mutableExports.length + 1}`, requestedBy: "AUD-0001", purpose: request.purpose, caseRef: request.caseRef ?? null, dateRange: "#914-#1056", records: 142, signatureCount: 142, anchorCount: 4, created: now, completed: now, expires: "2026-07-28T00:00:00Z", status: "READY", filterHash: "demo-filter-hash", exportFileHash: "demo-export-file-hash", failureReason: null };
     mutableExports = [item, ...mutableExports];
     return delay(item);
+    }
+    return apiRequest<AuditExportDetail, AuditExportCreateRequest>("/api/audit/exports", {
+      method: "POST",
+      body: request,
+    });
   },
   getExports(): Promise<AuditExportRecord[]> {
-    if (isTestEnv) return delay(mutableExports.map((item) => ({ ...item, requestedBy: "AUD-0001", dateRange: "All" })));
+    if (isTestEnv) return delay(mutableExports);
     return apiRequest<AuditExportRecord[]>("/api/audit/exports");
   },
+  getExport(exportId: string): Promise<AuditExportDetail> {
+    return apiRequest<AuditExportDetail>(`/api/audit/exports/${encodeURIComponent(exportId)}`);
+  },
+  downloadExport(exportId: string): Promise<Blob> {
+    if (isTestEnv) return delay(new Blob([JSON.stringify({ exportId, manifest: { exportFileHash: "demo-export-file-hash" } }, null, 2)], { type: "application/json" }));
+    return apiBlobRequest(`/api/audit/exports/${encodeURIComponent(exportId)}/download`);
+  },
 };
+
+function auditEventMatchesQuery(event: AuditEvent, params: AuditLogQueryParams) {
+  const term = params.search?.trim().toLowerCase();
+  if (params.from && event.timestamp.slice(0, 10) < params.from) return false;
+  if (params.to && event.timestamp.slice(0, 10) > params.to) return false;
+  if (params.severity && event.severity !== params.severity) return false;
+  if (params.eventType && event.eventType !== params.eventType) return false;
+  if (params.result && event.result !== params.result) return false;
+  if (params.integrityStatus && event.chain !== params.integrityStatus) return false;
+  if (!term) return true;
+
+  return [
+    event.id,
+    String(event.sequence),
+    `Audit #${event.sequence}`,
+    event.actor,
+    event.role,
+    event.eventType,
+    event.category,
+    event.target,
+    event.severity,
+    event.result,
+    event.chain,
+    event.review,
+    event.eventSummary,
+    event.targetEntityType,
+    event.targetEntityId,
+    event.previousHash,
+    event.entryHash,
+  ].some((value) => String(value ?? "").toLowerCase().includes(term));
+}
 
 export const authSkeletonService = {
   getBackupCodes: () => delay(backupCodes),

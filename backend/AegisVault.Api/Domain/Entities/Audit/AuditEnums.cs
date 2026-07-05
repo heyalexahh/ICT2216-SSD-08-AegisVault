@@ -116,10 +116,12 @@ public enum AuditExportStatus
 {
     [PgName("PENDING")]
     PENDING,
-    [PgName("COMPLETED")]
-    COMPLETED,
+    [PgName("READY")]
+    READY,
     [PgName("FAILED")]
-    FAILED
+    FAILED,
+    [PgName("EXPIRED")]
+    EXPIRED
 }
 
 public enum AuditVerificationResult
