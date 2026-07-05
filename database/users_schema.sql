@@ -143,7 +143,6 @@ CREATE TYPE users.approval_status AS ENUM (
 	'EXPIRED'
 );
 
-
 CREATE TABLE users.user_account (
 	user_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 	email VARCHAR(255) NOT NULL UNIQUE,
@@ -369,17 +368,6 @@ CREATE TABLE users.transaction_records (
 		ON DELETE SET NULL
 );
 
-CREATE TABLE users.risk_rule_definitions (
-	risk_rule_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-	rule_code VARCHAR(100) NOT NULL UNIQUE,
-	rule_name VARCHAR(255) NOT NULL,
-	rule_description TEXT,
-	default_severity users.severity_level,
-	is_enabled BOOLEAN NOT NULL DEFAULT true,
-	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
 CREATE TABLE users.risk_evaluation (
 	risk_evaluation_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 	transaction_id UUID NOT NULL,
@@ -394,25 +382,6 @@ CREATE TABLE users.risk_evaluation (
 	CONSTRAINT fk_risk_evaluation_transaction
 		FOREIGN KEY (transaction_id)
 		REFERENCES users.transaction_records(transaction_id)
-		ON DELETE CASCADE
-);
-
-CREATE TABLE users.risk_evaluation_rule_results (
-	rule_result_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-	risk_evaluation_id UUID NOT NULL,
-	risk_rule_id UUID NOT NULL,
-	matched BOOLEAN NOT NULL DEFAULT false,
-	score_contribution NUMERIC(10, 2),
-	reason TEXT,
-
-	CONSTRAINT fk_rule_result_evaluation
-		FOREIGN KEY (risk_evaluation_id)
-		REFERENCES users.risk_evaluation(risk_evaluation_id)
-		ON DELETE CASCADE,
-
-	CONSTRAINT fk_rule_result_rule
-		FOREIGN KEY (risk_rule_id)
-		REFERENCES users.risk_rule_definitions(risk_rule_id)
 		ON DELETE CASCADE
 );
 

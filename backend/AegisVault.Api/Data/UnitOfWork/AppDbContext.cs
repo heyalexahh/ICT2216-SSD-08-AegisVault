@@ -22,11 +22,8 @@ public class AppDbContext : DbContext
     public DbSet<UserRiskThreshold> UserRiskThresholds => Set<UserRiskThreshold>();
     public DbSet<BlockExplorerImport> BlockExplorerImports => Set<BlockExplorerImport>();
     public DbSet<TransactionRecord> TransactionRecords => Set<TransactionRecord>();
-    public DbSet<RiskRuleDefinition> RiskRuleDefinitions => Set<RiskRuleDefinition>();
     public DbSet<RiskEvaluation> RiskEvaluations => Set<RiskEvaluation>();
-    public DbSet<RiskEvaluationRuleResult> RiskEvaluationRuleResults => Set<RiskEvaluationRuleResult>();
     public DbSet<ReauthenticationChallenge> ReauthenticationChallenges => Set<ReauthenticationChallenge>();
-    public DbSet<TransactionRecord> TransactionRecords => Set<TransactionRecord>();
     public DbSet<TransactionApproval> TransactionApprovals => Set<TransactionApproval>();
     public DbSet<Notification> Notifications => Set<Notification>();
 
@@ -76,9 +73,7 @@ public class AppDbContext : DbContext
         ConfigureUserRiskThreshold(modelBuilder);
         ConfigureBlockExplorerImport(modelBuilder);
         ConfigureTransactionRecord(modelBuilder);
-        ConfigureRiskRuleDefinition(modelBuilder);
         ConfigureRiskEvaluation(modelBuilder);
-        ConfigureRiskEvaluationRuleResult(modelBuilder);
         ConfigureReauthenticationChallenge(modelBuilder);
         ConfigureTransactionApproval(modelBuilder);
         ConfigureNotification(modelBuilder);
@@ -326,24 +321,6 @@ public class AppDbContext : DbContext
         });
     }
 
-    private static void ConfigureRiskRuleDefinition(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<RiskRuleDefinition>(entity =>
-        {
-            entity.ToTable("risk_rule_definitions", "users");
-            entity.HasKey(rule => rule.RiskRuleId);
-            entity.Property(rule => rule.RiskRuleId).HasColumnName("risk_rule_id");
-            entity.Property(rule => rule.RuleCode).HasColumnName("rule_code").HasMaxLength(100);
-            entity.Property(rule => rule.RuleName).HasColumnName("rule_name").HasMaxLength(255);
-            entity.Property(rule => rule.RuleDescription).HasColumnName("rule_description");
-            entity.Property(rule => rule.DefaultSeverity).HasColumnName("default_severity");
-            entity.Property(rule => rule.IsEnabled).HasColumnName("is_enabled");
-            entity.Property(rule => rule.CreatedAt).HasColumnName("created_at");
-            entity.Property(rule => rule.UpdatedAt).HasColumnName("updated_at");
-            entity.HasIndex(rule => rule.RuleCode).IsUnique();
-        });
-    }
-
     private static void ConfigureRiskEvaluation(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<RiskEvaluation>(entity =>
@@ -360,23 +337,6 @@ public class AppDbContext : DbContext
             entity.Property(evaluation => evaluation.IsCurrent).HasColumnName("is_current");
             entity.Property(evaluation => evaluation.EvaluatedAt).HasColumnName("evaluated_at");
             entity.HasOne(evaluation => evaluation.Transaction).WithMany(transaction => transaction.RiskEvaluations).HasForeignKey(evaluation => evaluation.TransactionId).OnDelete(DeleteBehavior.Cascade);
-        });
-    }
-
-    private static void ConfigureRiskEvaluationRuleResult(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<RiskEvaluationRuleResult>(entity =>
-        {
-            entity.ToTable("risk_evaluation_rule_results", "users");
-            entity.HasKey(result => result.RuleResultId);
-            entity.Property(result => result.RuleResultId).HasColumnName("rule_result_id");
-            entity.Property(result => result.RiskEvaluationId).HasColumnName("risk_evaluation_id");
-            entity.Property(result => result.RiskRuleId).HasColumnName("risk_rule_id");
-            entity.Property(result => result.Matched).HasColumnName("matched");
-            entity.Property(result => result.ScoreContribution).HasColumnName("score_contribution").HasPrecision(10, 2);
-            entity.Property(result => result.Reason).HasColumnName("reason");
-            entity.HasOne(result => result.RiskEvaluation).WithMany(evaluation => evaluation.RuleResults).HasForeignKey(result => result.RiskEvaluationId).OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(result => result.RiskRule).WithMany(rule => rule.RuleResults).HasForeignKey(result => result.RiskRuleId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 

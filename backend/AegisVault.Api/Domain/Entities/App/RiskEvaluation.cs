@@ -13,5 +13,4 @@ public class RiskEvaluation
     public DateTimeOffset EvaluatedAt { get; set; }
 
     public TransactionRecord? Transaction { get; set; }
-    public ICollection<RiskEvaluationRuleResult> RuleResults { get; set; } = new List<RiskEvaluationRuleResult>();
 }

@@ -1561,6 +1561,31 @@ progress {
   background: rgb(82 209 173 / 14%);
 }
 
+.activity-mode-toggle {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(98px, 1fr));
+  min-height: 34px;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 4%);
+}
+
+.activity-mode-toggle button {
+  border: 0;
+  border-radius: 999px;
+  padding: 0 12px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.activity-mode-toggle button.active {
+  color: var(--color-pink);
+  background: rgb(243 111 172 / 20%);
+}
+
 .activity-chart {
   height: 170px;
   display: grid;
@@ -1732,6 +1757,7 @@ progress {
 }
 
 .dashboard-badge.high,
+.dashboard-badge.critical,
 .dashboard-badge.danger {
   color: var(--color-danger);
   background: rgb(239 93 97 / 18%);
@@ -3744,6 +3770,13 @@ progress {
   background: rgb(243 170 43 / 12%);
 }
 
+.submit-notice.danger {
+  border: 1px solid rgb(239 93 97 / 45%);
+  color: var(--color-danger);
+  background: rgb(239 93 97 / 12%);
+  font-weight: 800;
+}
+
 .risk-result-banner {
   min-height: 76px;
   display: grid;
@@ -3828,8 +3861,18 @@ progress {
 }
 
 .risk-factor-card li.high,
+.risk-factor-card li.critical,
+.risk-text.critical,
 .risk-text.high {
   color: var(--color-danger);
+}
+
+.status-text.cancelled {
+  color: var(--color-danger);
+}
+
+.status-text.successful {
+  color: var(--color-accent);
 }
 
 .submitted-panel {
@@ -3850,6 +3893,11 @@ progress {
   margin: 0 0 18px;
 }
 
+.success-icon.danger {
+  color: var(--color-danger);
+  background: rgb(239 93 97 / 16%);
+}
+
 .submitted-summary {
   width: 100%;
   display: grid;
@@ -3859,7 +3907,7 @@ progress {
 }
 
 .submitted-summary div,
-.reauth-summary div {
+.reauth-summary > div {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 14px;
@@ -3909,30 +3957,131 @@ progress {
 
 .reauth-summary {
   display: grid;
-  gap: 8px;
+  gap: 14px;
   margin: 0;
-  padding: 12px;
+  padding: 14px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: rgb(255 255 255 / 2%);
 }
 
+.reauth-summary .reauth-risk-alert {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid rgb(239 93 97 / 38%);
+  border-radius: var(--radius-md);
+  color: var(--color-danger);
+  background: rgb(239 93 97 / 13%);
+}
+
+.reauth-risk-alert svg {
+  color: var(--color-danger);
+}
+
+.reauth-risk-alert span {
+  display: grid;
+  gap: 3px;
+}
+
+.reauth-risk-alert dt {
+  color: rgb(255 188 190);
+}
+
+.reauth-risk-alert dd {
+  color: var(--color-danger);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
 .reauth-password {
   display: grid;
-  grid-template-columns: 1fr 44px;
-  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: #070812;
 }
 
+.reauth-password span {
+  color: var(--color-text-secondary);
+  font-size: 0.88rem;
+}
+
+.reauth-password p {
+  margin: 0;
+}
+
+.reauth-password .code-expiry {
+  margin: 2px 0 4px;
+}
+
 .reauth-password input {
-  border-color: transparent;
-  background: transparent;
+  width: 100%;
 }
 
 .reauth-password .icon-button {
   width: 44px;
   height: 44px;
+}
+
+.transaction-reauth-card {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: 16px;
+  padding: var(--space-6);
+}
+
+.transaction-reauth-card .compact-brand {
+  margin-bottom: var(--space-4);
+}
+
+.transaction-reauth-card h2 {
+  max-width: 340px;
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 2.55rem);
+  line-height: 1.12;
+  letter-spacing: 0;
+}
+
+.transaction-reauth-card > .muted {
+  max-width: 460px;
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.transaction-risk-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin-top: 4px;
+  color: var(--color-danger);
+  font-weight: 800;
+}
+
+.transaction-reauth-card .code-expiry {
+  margin: var(--space-2) 0 0;
+}
+
+.transaction-reauth-card .field {
+  margin-bottom: var(--space-2);
+}
+
+.transaction-reauth-actions {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.42fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.transaction-reauth-actions .primary-button,
+.transaction-reauth-actions .secondary-button {
+  min-height: 54px;
+  font-size: 1rem;
 }
 
 .otp-input {

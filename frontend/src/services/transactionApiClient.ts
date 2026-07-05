@@ -2,7 +2,6 @@
 // API (TransactionController: POST/GET /api/transactions, GET /api/transactions/{id}).
 //
 // Deliberately excludes:
-//   - POST /api/transactions/{id}/approve (approval side, out of scope here)
 //   - Anything from RiskEvaluation / risk-threshold endpoints (risk evaluation side, out of scope here)
 //
 // ASSUMPTIONS (I don't have your real appServices.ts / auth setup to check against):
@@ -17,18 +16,17 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 export type NetworkType = "SEPOLIA" | "HOLESKY";
 
 export type TransactionStatus =
-  | "PENDING"
-  | "LOW_RISK"
-  | "MEDIUM_RISK"
-  | "HIGH_RISK"
+  | "SUBMITTED"
+  | "PENDING_APPROVAL"
   | "APPROVED"
-  | "REJECTED";
+  | "REJECTED"
+  | "FLAGGED";
 
 export interface SubmitTransactionRequest {
   walletProfileId: string;
   amount: number;
   networkType: NetworkType;
-  transactionHash: string;
+  recipientAddress: string;
   transactionTimestamp: string; // ISO 8601
 }
 
@@ -38,6 +36,7 @@ export interface TransactionResponse {
   amount: number;
   networkType: NetworkType;
   transactionHash: string | null;
+  recipientAddress: string | null;
   transactionTimestamp: string | null;
   transactionStatus: TransactionStatus;
   // Present in the payload but intentionally unused by the UI for now,
@@ -45,6 +44,17 @@ export interface TransactionResponse {
   riskLevel: string | null;
   riskScore: number | null;
   pendingReauthChallengeId: string | null;
+}
+
+export interface ApproveTransactionRequest {
+  reauthChallengeId: string;
+  authenticatorCode: string;
+  remarks?: string;
+}
+
+export interface RejectTransactionRequest {
+  reauthChallengeId: string;
+  remarks?: string;
 }
 
 export interface TransactionHistoryQuery {
@@ -93,5 +103,19 @@ export const transactionApiClient = {
 
     const queryString = params.toString();
     return request<TransactionResponse[]>(`/api/transactions${queryString ? `?${queryString}` : ""}`);
+  },
+
+  approveTransaction(transactionId: string, payload: ApproveTransactionRequest): Promise<void> {
+    return request<void>(`/api/transactions/${transactionId}/approve`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  rejectTransaction(transactionId: string, payload: RejectTransactionRequest): Promise<void> {
+    return request<void>(`/api/transactions/${transactionId}/reject`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 };

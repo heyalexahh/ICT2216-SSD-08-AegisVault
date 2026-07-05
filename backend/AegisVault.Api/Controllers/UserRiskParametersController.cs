@@ -9,17 +9,21 @@ using Microsoft.AspNetCore.Mvc;
 [ApiController]
 public class UserRiskParametersController : ControllerBase
 {
-    private readonly UserRiskThresholdsControl control;
+    private readonly SystemRiskParametersControl systemRiskParametersControl;
+    private readonly UserRiskThresholdsControl userRiskThresholdsControl;
 
-    public UserRiskParametersController(UserRiskThresholdsControl control)
+    public UserRiskParametersController(
+        SystemRiskParametersControl systemRiskParametersControl,
+        UserRiskThresholdsControl userRiskThresholdsControl)
     {
-        this.control = control;
+        this.systemRiskParametersControl = systemRiskParametersControl;
+        this.userRiskThresholdsControl = userRiskThresholdsControl;
     }
 
     [HttpGet("/api/risk/system-parameters")]
     public async Task<ActionResult<IReadOnlyList<RiskParameterResponse>>> GetSystemParameters(CancellationToken cancellationToken)
     {
-        return Ok(await control.GetSystemParametersAsync(cancellationToken));
+        return Ok(await systemRiskParametersControl.GetSystemParametersAsync(cancellationToken));
     }
 
     // FR-6.3/6.4 — only an administrator may change system-wide risk parameters, and the acting admin is taken from the verified session, not a client-supplied value (FSR-6.5).
@@ -31,7 +35,7 @@ public class UserRiskParametersController : ControllerBase
     {
         try
         {
-            return Ok(await control.UpdateSystemParametersAsync(GetAdminId(), request, cancellationToken));
+            return Ok(await systemRiskParametersControl.UpdateSystemParametersAsync(GetAdminId(), request, cancellationToken));
         }
         catch (InvalidOperationException ex)
         {
@@ -50,7 +54,7 @@ public class UserRiskParametersController : ControllerBase
     {
         try
         {
-            return Ok(await control.GetUserThresholdsAsync(userId, cancellationToken));
+            return Ok(await userRiskThresholdsControl.GetUserThresholdsAsync(userId, cancellationToken));
         }
         catch (KeyNotFoundException ex)
         {
@@ -66,7 +70,7 @@ public class UserRiskParametersController : ControllerBase
     {
         try
         {
-            return Ok(await control.UpdateUserThresholdsAsync(userId, request, cancellationToken));
+            return Ok(await userRiskThresholdsControl.UpdateUserThresholdsAsync(userId, request, cancellationToken));
         }
         catch (KeyNotFoundException ex)
         {
