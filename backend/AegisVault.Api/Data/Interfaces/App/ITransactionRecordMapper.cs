@@ -5,6 +5,7 @@ namespace AegisVault.Api.Data.Interfaces.App;
 public interface ITransactionRecordMapper
 {
     Task InsertTransactionRecordAsync(TransactionRecord record, CancellationToken cancellationToken);
+    Task<bool> TransactionHashExistsAsync(string transactionHash, CancellationToken cancellationToken);
     Task<TransactionRecord?> FindTransactionByIdAsync(Guid transactionId, CancellationToken cancellationToken);
     Task<IReadOnlyList<TransactionRecord>> FindTransactionsByUserIdAsync(Guid userId, CancellationToken cancellationToken);
     Task<IReadOnlyList<TransactionRecord>> FindTransactionsByWalletProfileIdAsync(Guid walletProfileId, CancellationToken cancellationToken);

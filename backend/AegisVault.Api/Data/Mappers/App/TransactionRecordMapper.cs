@@ -1,4 +1,5 @@
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Data.UnitOfWork;
 using AegisVault.Api.Domain.Entities.App;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,6 +19,9 @@ public class TransactionRecordMapper : ITransactionRecordMapper
         await context.TransactionRecords.AddAsync(record, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
     }
+
+    public Task<bool> TransactionHashExistsAsync(string transactionHash, CancellationToken cancellationToken) =>
+        context.TransactionRecords.AnyAsync(t => t.TransactionHash == transactionHash, cancellationToken);
 
     public Task<TransactionRecord?> FindTransactionByIdAsync(Guid transactionId, CancellationToken cancellationToken) =>
         context.TransactionRecords.FirstOrDefaultAsync(t => t.TransactionId == transactionId, cancellationToken);

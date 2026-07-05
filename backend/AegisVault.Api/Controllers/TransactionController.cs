@@ -100,6 +100,28 @@ public class TransactionController : ControllerBase
         }
     }
 
+    [HttpPost("/api/transactions/{transactionId:guid}/reject")]
+    public async Task<ActionResult<TransactionApprovalResponse>> RejectTransaction(
+        Guid transactionId,
+        [FromBody] RejectTransactionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
+        try
+        {
+            return Ok(await approvalsControl.RejectTransactionAsync(userId.Value, transactionId, request, cancellationToken));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+    }
+
     private Guid? GetUserId()
     {
         var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value

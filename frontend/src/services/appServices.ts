@@ -18,13 +18,52 @@ let mutableExports = [
 ];
 
 export const userDashboardService = {
-  getDashboard: () => delay({
-    wallets,
-    recipients,
-    transactions,
-    alerts: mutableNotifications.slice(0, 3),
-    metrics: { activeWallets: 3, trustedRecipients: recipients.length, monthTransactions: 22, pendingHighRisk: 3 },
-  }),
+  async getDashboard() {
+    if (isTestEnv) {
+      return delay({
+        wallets,
+        recipients,
+        transactions,
+        alerts: mutableNotifications.slice(0, 3),
+        metrics: {
+          activeWallets: wallets.filter((wallet) => wallet.status === "Active").length,
+          trustedRecipients: recipients.length,
+          monthTransactions: transactions.length,
+          pendingHighRisk: transactions.filter((transaction) => transaction.approvalStatus === "Needs Approval" || transaction.approvalStatus === "Pending").length,
+          activeNetworks: new Set(wallets.filter((wallet) => wallet.status === "Active").map((wallet) => wallet.network)).size,
+          spentThisMonth: sumTransactionAmounts(transactions),
+        },
+      });
+    }
+
+    const [loadedWallets, loadedRecipients, loadedTransactions] = await Promise.all([
+      walletService.getWallets(),
+      recipientService.getRecipients(),
+      transactionService.getTransactions(),
+    ]);
+
+    const currentMonthTransactions = loadedTransactions.filter(isCurrentMonthTransaction);
+    const pendingHighRisk = loadedTransactions.filter((transaction) =>
+      (transaction.risk === RiskLevel.High || transaction.risk === RiskLevel.Critical)
+      && (transaction.approvalStatus === "Needs Approval" || transaction.approvalStatus === "Pending")
+    );
+    const activeWallets = loadedWallets.filter((wallet) => wallet.status === "Active");
+
+    return {
+      wallets: loadedWallets,
+      recipients: loadedRecipients,
+      transactions: loadedTransactions.slice(0, 5),
+      alerts: [],
+      metrics: {
+        activeWallets: activeWallets.length,
+        trustedRecipients: loadedRecipients.length,
+        monthTransactions: currentMonthTransactions.length,
+        pendingHighRisk: pendingHighRisk.length,
+        activeNetworks: new Set(activeWallets.map((wallet) => wallet.network)).size,
+        spentThisMonth: sumTransactionAmounts(currentMonthTransactions),
+      },
+    };
+  },
 };
 
 // Under Vitest (MODE === "test") keep returning mock fixtures so the skeleton
@@ -132,6 +171,23 @@ function formatDate(iso: string): string {
   return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleDateString();
 }
 
+function parseTransactionAmount(amount: string): number {
+  const parsed = Number.parseFloat(amount.replace(/[^\d.-]/g, ""));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function sumTransactionAmounts(records: TransactionRecord[]): number {
+  return records.reduce((total, transaction) => total + parseTransactionAmount(transaction.amount), 0);
+}
+
+function isCurrentMonthTransaction(transaction: TransactionRecord): boolean {
+  const parsed = new Date(transaction.date);
+  if (Number.isNaN(parsed.getTime())) return false;
+
+  const now = new Date();
+  return parsed.getFullYear() === now.getFullYear() && parsed.getMonth() === now.getMonth();
+}
+
 // wallet_profiles.metadata is a jsonb column, so free-text descriptions are
 // stored as {"note": "..."}. Unwrap it back to plain text for display.
 function walletDescription(metadata: string | null): string | undefined {
@@ -161,6 +217,7 @@ function toTrustedRecipient(recipient: TrustedRecipientApi): TrustedRecipient {
   return {
     id: recipient.trustedRecipientId,
     label: recipient.recipientLabel,
+    address: recipient.recipientAddress,
     maskedAddress: maskAddress(recipient.recipientAddress),
     network: networkLabel(recipient.networkType),
     dateAdded: formatDate(recipient.createdAt),
@@ -250,8 +307,9 @@ interface TransactionApi {
   amount: number;
   networkType: string;
   transactionHash: string | null;
+  recipientAddress: string | null;
   transactionTimestamp: string | null;
-  transactionStatus: "PENDING" | "LOW_RISK" | "MEDIUM_RISK" | "HIGH_RISK" | "APPROVED" | "REJECTED";
+  transactionStatus: "SUBMITTED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "FLAGGED";
   riskLevel: string | null;
   riskScore: number | null;
   pendingReauthChallengeId: string | null;
@@ -261,21 +319,38 @@ export interface SubmitTransactionInput {
   walletProfileId: string;
   amount: number;
   networkType: string;
-  transactionHash: string;
+  recipientAddress: string;
   transactionTimestamp: string; // ISO 8601
 }
 
-function riskFromStatus(status: TransactionApi["transactionStatus"]): RiskLevel {
-  if (status === "HIGH_RISK") return RiskLevel.High;
-  if (status === "MEDIUM_RISK") return RiskLevel.Medium;
+export interface SubmitTransactionResult {
+  record: TransactionRecord;
+  pendingReauthChallengeId: string | null;
+}
+
+export interface ApproveTransactionInput {
+  reauthChallengeId: string;
+  authenticatorCode: string;
+  remarks?: string;
+}
+
+export interface RejectTransactionInput {
+  reauthChallengeId: string;
+  remarks?: string;
+}
+
+function riskFromTransaction(tx: TransactionApi): RiskLevel {
+  if (tx.riskLevel === "CRITICAL") return RiskLevel.Critical;
+  if (tx.riskLevel === "HIGH") return RiskLevel.High;
+  if (tx.riskLevel === "MEDIUM") return RiskLevel.Medium;
   return RiskLevel.Low;
 }
 
 function approvalStatusFromStatus(status: TransactionApi["transactionStatus"]): TransactionRecord["approvalStatus"] {
-  if (status === "APPROVED") return "Successful";
-  if (status === "HIGH_RISK") return "Needs Approval";
+  if (status === "APPROVED" || status === "SUBMITTED") return "Successful";
+  if (status === "PENDING_APPROVAL") return "Needs Approval";
   if (status === "REJECTED") return "Cancelled";
-  return "Pending"; // PENDING, LOW_RISK, MEDIUM_RISK
+  return "Pending";
 }
 
 function toTransactionRecord(tx: TransactionApi): TransactionRecord {
@@ -283,10 +358,10 @@ function toTransactionRecord(tx: TransactionApi): TransactionRecord {
     id: tx.transactionId,
     date: tx.transactionTimestamp ? formatDate(tx.transactionTimestamp) : "—",
     wallet: tx.walletProfileId, // TODO: resolve to a wallet label via walletService.getWallets() once cross-referenced lookups are wired
-    recipient: "—", // backend TransactionRecord has no recipient-address field yet
+    recipient: tx.recipientAddress ? maskAddress(tx.recipientAddress) : "—",
     amount: tx.amount.toLocaleString(),
     network: networkLabel(tx.networkType),
-    risk: riskFromStatus(tx.transactionStatus),
+    risk: riskFromTransaction(tx),
     approvalStatus: approvalStatusFromStatus(tx.transactionStatus),
     source: "Manual", // backend doesn't expose sourceType (MANUAL/IMPORTED) in this DTO yet
     hash: tx.transactionHash ?? "—",
@@ -302,11 +377,26 @@ export const transactionService = {
     if (isTestEnv) return delay(transactions.find((tx) => tx.id === transactionId) ?? transactions[0]);
     return apiRequest<TransactionApi>(`/api/transactions/${transactionId}`).then(toTransactionRecord);
   },
-  submitTransaction(input: SubmitTransactionInput): Promise<TransactionRecord> {
+  submitTransaction(input: SubmitTransactionInput): Promise<SubmitTransactionResult> {
     return apiRequest<TransactionApi, SubmitTransactionInput>("/api/transactions", {
       method: "POST",
       body: input,
-    }).then(toTransactionRecord);
+    }).then((tx) => ({
+      record: toTransactionRecord(tx),
+      pendingReauthChallengeId: tx.pendingReauthChallengeId,
+    }));
+  },
+  approveTransaction(transactionId: string, input: ApproveTransactionInput): Promise<void> {
+    return apiRequest<void, ApproveTransactionInput>(`/api/transactions/${transactionId}/approve`, {
+      method: "POST",
+      body: input,
+    });
+  },
+  rejectTransaction(transactionId: string, input: RejectTransactionInput): Promise<void> {
+    return apiRequest<void, RejectTransactionInput>(`/api/transactions/${transactionId}/reject`, {
+      method: "POST",
+      body: input,
+    });
   },
   // NOTE: left in place since risk-evaluation UI is intentionally out of scope
   // for this pass (see SubmitTransactionPage) — nothing currently calls this.

@@ -3,6 +3,7 @@ using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Data.Mappers.App;
 using AegisVault.Api.Domain.Controls;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Domain.Interfaces;
 using AegisVault.Api.Services.App;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
@@ -77,9 +78,21 @@ builder.Services.AddDataProtection()
     .SetApplicationName("AegisVault");
 
 // Risk-parameter services (existing).
+builder.Services.AddScoped<SystemRiskParametersControl>();
 builder.Services.AddScoped<UserRiskThresholdsControl>();
-builder.Services.AddScoped<ISystemRiskParametersMapper, SystemRiskParametersMapper>();
-builder.Services.AddScoped<IUserRiskThresholdMapper, UserRiskThresholdMapper>();
+builder.Services.AddScoped<iSystemRiskParametersReadMapper, SystemRiskParametersMapper>();
+builder.Services.AddScoped<iSystemRiskParametersWriteMapper, SystemRiskParametersMapper>();
+builder.Services.AddScoped<iUserRiskThresholdReadMapper, UserRiskThresholdMapper>();
+builder.Services.AddScoped<iUserRiskThresholdWriteMapper, UserRiskThresholdMapper>();
+
+// Transaction submission, risk evaluation, and approval services.
+builder.Services.AddScoped<TransactionControl>();
+builder.Services.AddScoped<TransactionApprovalsControl>();
+builder.Services.AddScoped<RiskEvaluationControl>();
+builder.Services.AddScoped<ITransactionRecordMapper, TransactionRecordMapper>();
+builder.Services.AddScoped<iRiskEvaluationReadMapper, RiskEvaluationMapper>();
+builder.Services.AddScoped<iRiskEvaluationWriteMapper, RiskEvaluationMapper>();
+builder.Services.AddScoped<ITransactionApprovalMapper, TransactionApprovalMapper>();
 
 // Function 3 - Wallet & Trusted Recipient management (UC-04, UC-05).
 builder.Services.AddScoped<IWalletProfileMapper, WalletProfileMapper>();
@@ -97,6 +110,7 @@ builder.Services.AddScoped<AccountRecoveryControl>();
 builder.Services.AddScoped<UserAccountControl>();
 builder.Services.AddScoped<UserSessionControl>();
 builder.Services.AddScoped<ReauthenticationControl>();
+builder.Services.AddScoped<iReauthentication, AuthenticatorAdapter>();
 
 // Admin account management (FR-6.1 / FR-6.2).
 builder.Services.AddScoped<AdminUserManagementControl>();
