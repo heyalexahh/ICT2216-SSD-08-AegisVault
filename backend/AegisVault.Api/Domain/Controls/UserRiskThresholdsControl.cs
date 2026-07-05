@@ -25,6 +25,18 @@ public class UserRiskThresholdsControl
         new(RepeatedActivityWindowHours, "Repeated activity time window", "24", "1", "720", RiskParameterDataType.INTEGER),
     ];
 
+    // SFR-6.3 — hard platform limits an admin can never exceed when setting a parameter's bounds. CRITICAL and HIGH get zero slack (limits equal their seed min/max) because widening them would let high-value transactions escape the high-risk tier and bypass mandatory re-authentication.
+    private static readonly IReadOnlyDictionary<string, (decimal Min, decimal Max)> PlatformBounds =
+        new Dictionary<string, (decimal, decimal)>(StringComparer.OrdinalIgnoreCase)
+        {
+            [HighValueThreshold] = (100m, 100000m),
+            [MediumRiskThreshold] = (100m, 1000000m),
+            [HighRiskThreshold] = (100m, 1000000m),
+            [CriticalRiskThreshold] = (1000m, 50000m),
+            [RepeatedTransactionCount] = (1m, 50m),
+            [RepeatedActivityWindowHours] = (1m, 2160m),
+        };
+
     private readonly ISystemRiskParametersMapper systemRiskParametersMapper;
     private readonly IUserRiskThresholdMapper userRiskThresholdMapper;
 
@@ -214,6 +226,27 @@ public class UserRiskThresholdsControl
         if (decimal.TryParse(maxValue, out max) && defaultValue > max)
         {
             throw new InvalidOperationException($"{parameter.ParameterCode} default value must be at most {max}.");
+        }
+
+        EnforcePlatformBounds(parameter.ParameterCode, defaultValue, minValue, maxValue);
+    }
+
+    // SFR-6.3 — reject any bound that falls outside the platform limits. The message stays generic on purpose so probing it cannot reveal the exact ceilings.
+    private static void EnforcePlatformBounds(string parameterCode, decimal defaultValue, string? minValue, string? maxValue)
+    {
+        if (!PlatformBounds.TryGetValue(parameterCode, out var bounds))
+        {
+            return;
+        }
+
+        var outOfRange = (decimal.TryParse(minValue, out var min) && min < bounds.Min)
+            || (decimal.TryParse(maxValue, out var max) && max > bounds.Max)
+            || defaultValue < bounds.Min
+            || defaultValue > bounds.Max;
+
+        if (outOfRange)
+        {
+            throw new InvalidOperationException($"{parameterCode} min/max must stay within platform-enforced bounds.");
         }
     }
 

@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
 import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, EyeOff, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, ShieldAlert, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
 import { EmptyState, ErrorState, LoadingSkeleton, Toast } from "../../../components/common/Feedback";
 import { PageSection } from "../../../components/common/SkeletonPrimitives";
-import { recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse } from "../../../services/appServices";
+import { recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse, type WalletVerificationResult } from "../../../services/appServices";
 import { NotificationCategory, RiskLevel, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
 import { StatusBadge } from "../../../components/common/StatusBadge";
 import type { PrivacySettings } from "../../../services/settingsService";
@@ -177,15 +178,38 @@ function DashboardStatusBadge({ status }: { status: TransactionRecord["approvalS
   return <span className={`dashboard-badge ${className}`}>{status}</span>;
 }
 
+type WalletModalState = { mode: "add" } | { mode: "edit"; wallet: WalletProfile };
+
 export function WalletProfilesPage() {
-  const [wallets, setWallets] = useState<WalletProfile[]>([]);
+  const [wallets, setWallets] = useState<WalletProfile[] | null>(null);
   const [query, setQuery] = useState("");
+  const [networkFilter, setNetworkFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "Active" | "Inactive">("all");
   const [view, setView] = useState<"grid" | "table">("grid");
-  const [modalOpen, setModalOpen] = useState(false);
-  useEffect(() => { void walletService.getWallets().then(setWallets); }, []);
-  if (wallets.length === 0) return <LoadingSkeleton rows={4} />;
-  const displayWallets = getWalletProfileRows(wallets);
-  const filtered = displayWallets.filter((wallet) => wallet.label.toLowerCase().includes(query.toLowerCase()) || wallet.network.toLowerCase().includes(query.toLowerCase()) || wallet.address.toLowerCase().includes(query.toLowerCase()));
+  const [modal, setModal] = useState<WalletModalState | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void walletService.getWallets().then((list) => { if (active) setWallets(list); });
+    return () => { active = false; };
+  }, [refreshKey]);
+
+  if (wallets === null) return <LoadingSkeleton rows={4} />;
+  const reload = () => setRefreshKey((key) => key + 1);
+  const filtered = wallets.filter((wallet) => {
+    const matchesQuery = wallet.label.toLowerCase().includes(query.toLowerCase()) || wallet.network.toLowerCase().includes(query.toLowerCase()) || wallet.maskedAddress.toLowerCase().includes(query.toLowerCase());
+    const matchesNetwork = networkFilter === "all" || wallet.network === networkFilter;
+    const matchesStatus = statusFilter === "all" || wallet.status === statusFilter;
+    return matchesQuery && matchesNetwork && matchesStatus;
+  });
+
+  const deactivate = async (walletId: string) => {
+    setBusyId(walletId);
+    try { await walletService.deactivateWallet(walletId); reload(); }
+    finally { setBusyId(null); }
+  };
 
   return (
     <div className="wallet-profile-page">
@@ -194,89 +218,76 @@ export function WalletProfilesPage() {
           <Search size={18} aria-hidden="true" />
           <input aria-label="Search wallets" placeholder="Search wallets..." value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <select aria-label="Network filter"><option>All networks</option><option>Ethereum</option><option>Bitcoin</option><option>Cosmos</option><option>Polygon</option></select>
-        <select aria-label="Status filter"><option>All statuses</option><option>Active</option><option>Inactive</option></select>
+        <select aria-label="Network filter" value={networkFilter} onChange={(event) => setNetworkFilter(event.target.value)}>
+          <option value="all">All networks</option>
+          <option value="Ethereum Sepolia">Ethereum Sepolia</option>
+          <option value="Ethereum Holesky">Ethereum Holesky</option>
+        </select>
+        <select aria-label="Status filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | "Active" | "Inactive")}>
+          <option value="all">All statuses</option>
+          <option value="Active">Active</option>
+          <option value="Inactive">Inactive</option>
+        </select>
         <div className="wallet-toolbar-spacer" />
         <div className="wallet-view-toggle" aria-label="Wallet view">
           <button className={view === "grid" ? "active" : ""} type="button" aria-label="Grid view" onClick={() => setView("grid")}><Grid2X2 size={17} /></button>
           <button className={view === "table" ? "active" : ""} type="button" aria-label="List view" onClick={() => setView("table")}><List size={18} /></button>
         </div>
-        <button className="wallet-add-button" type="button" onClick={() => setModalOpen(true)}><Plus size={18} /> Add Wallet</button>
+        <button className="wallet-add-button" type="button" onClick={() => setModal({ mode: "add" })}><Plus size={18} /> Add Wallet</button>
       </div>
 
-      {filtered.length === 0 ? <EmptyState title="No wallets found" /> : view === "grid" ? <WalletProfileGrid wallets={filtered} /> : <WalletProfileTable wallets={filtered} />}
-      {modalOpen && <AddWalletModal onClose={() => setModalOpen(false)} />}
+      {wallets.length === 0 ? <EmptyState title="No wallets yet" /> : filtered.length === 0 ? <EmptyState title="No wallets found" /> : view === "grid" ? <WalletProfileGrid wallets={filtered} busyId={busyId} onEdit={(wallet) => setModal({ mode: "edit", wallet })} onDeactivate={deactivate} /> : <WalletProfileTable wallets={filtered} busyId={busyId} onEdit={(wallet) => setModal({ mode: "edit", wallet })} onDeactivate={deactivate} />}
+      {modal && <WalletModal state={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
     </div>
   );
 }
 
-interface WalletProfileRow {
-  id: string;
-  label: string;
-  address: string;
-  network: string;
-  status: "Active" | "Inactive";
-  verified: boolean;
-  lastActivity: string;
+interface WalletRowProps {
+  wallets: WalletProfile[];
+  busyId: string | null;
+  onEdit: (wallet: WalletProfile) => void;
+  onDeactivate: (walletId: string) => void;
 }
 
-function getWalletProfileRows(wallets: WalletProfile[]): WalletProfileRow[] {
-  const rows = wallets.map((wallet) => ({
-    id: wallet.id,
-    label: wallet.label,
-    address: wallet.id === "wal-1" ? "0x7f3a...d4e5" : wallet.id === "wal-2" ? "bc1qxy...0w1h" : wallet.id === "wal-3" ? "0x3b1d...7f8a" : "0x9e2c...f5e8",
-    network: wallet.id === "wal-4" ? "Polygon" : wallet.network,
-    status: wallet.status,
-    verified: wallet.verificationStatus === "Verified",
-    lastActivity: wallet.id === "wal-4" ? "45d ago" : wallet.lastActivity,
-  }));
-
-  return [
-    ...rows.slice(0, 3),
-    { id: "wal-5", label: "DeFi Wallet", address: "cosmos...0z2p", network: "Cosmos", status: "Active", verified: true, lastActivity: "2d ago" },
-    rows[3],
-  ];
-}
-
-function WalletProfileGrid({ wallets }: { wallets: WalletProfileRow[] }) {
+function WalletProfileGrid({ wallets, busyId, onEdit, onDeactivate }: WalletRowProps) {
   return (
     <div className="wallet-card-grid">
       {wallets.map((wallet) => (
-        <article className="wallet-profile-card panel" key={wallet.id}>
+        <article className={`wallet-profile-card panel ${wallet.status === "Inactive" ? "is-inactive" : ""}`} key={wallet.id}>
           <div className="wallet-card-head">
             <div>
               <strong>{wallet.label}</strong>
               <span>{wallet.network}</span>
             </div>
-            <WalletVerification verified={wallet.verified} />
+            <WalletVerification verified={wallet.verificationStatus === "Verified"} />
           </div>
-          <code>{wallet.address}</code>
+          <code>{wallet.maskedAddress}</code>
           <div className="wallet-card-meta">
             <span>Last active: {wallet.lastActivity}</span>
             <WalletStatus status={wallet.status} />
           </div>
-          <WalletActions active={wallet.status === "Active"} walletId={wallet.id} />
+          <WalletActions wallet={wallet} busy={busyId === wallet.id} onEdit={onEdit} onDeactivate={onDeactivate} />
         </article>
       ))}
     </div>
   );
 }
 
-function WalletProfileTable({ wallets }: { wallets: WalletProfileRow[] }) {
+function WalletProfileTable({ wallets, busyId, onEdit, onDeactivate }: WalletRowProps) {
   return (
     <div className="wallet-table-panel panel">
       <table>
         <thead><tr><th>Label</th><th>Address</th><th>Network</th><th>Status</th><th>Verified</th><th>Last Activity</th><th>Actions</th></tr></thead>
         <tbody>
           {wallets.map((wallet) => (
-            <tr key={wallet.id}>
+            <tr key={wallet.id} className={wallet.status === "Inactive" ? "is-inactive" : ""}>
               <td>{wallet.label}</td>
-              <td><code>{wallet.address}</code></td>
+              <td><code>{wallet.maskedAddress}</code></td>
               <td>{wallet.network}</td>
               <td><WalletStatus status={wallet.status} /></td>
-              <td>{wallet.verified ? <CircleCheck className="wallet-verified-icon" size={18} /> : <CircleX className="wallet-unverified-icon" size={18} />}</td>
+              <td>{wallet.verificationStatus === "Verified" ? <CircleCheck className="wallet-verified-icon" size={18} /> : <CircleX className="wallet-unverified-icon" size={18} />}</td>
               <td>{wallet.lastActivity}</td>
-              <td><WalletActions active={wallet.status === "Active"} walletId={wallet.id} compact /></td>
+              <td><WalletActions wallet={wallet} busy={busyId === wallet.id} onEdit={onEdit} onDeactivate={onDeactivate} compact /></td>
             </tr>
           ))}
         </tbody>
@@ -293,33 +304,60 @@ function WalletStatus({ status }: { status: "Active" | "Inactive" }) {
   return <span className={`wallet-status ${status === "Active" ? "active" : "inactive"}`}>{status}</span>;
 }
 
-function WalletActions({ active, walletId, compact = false }: { active: boolean; walletId: string; compact?: boolean }) {
+function WalletActions({ wallet, busy, compact = false, onEdit, onDeactivate }: { wallet: WalletProfile; busy: boolean; compact?: boolean; onEdit: (wallet: WalletProfile) => void; onDeactivate: (walletId: string) => void }) {
   return (
     <div className={`wallet-actions-row ${compact ? "compact" : ""}`}>
-      <button type="button"><Edit3 size={16} />{!compact && "Edit"}</button>
-      <button type="button"><Power size={16} />{!compact && (active ? "Deactivate" : "Activate")}</button>
-      <Link to={`/app/wallets/${walletId}`}><ExternalLink size={16} />{!compact && "Details"}</Link>
+      <button type="button" onClick={() => onEdit(wallet)}><Edit3 size={16} />{!compact && "Edit"}</button>
+      <button type="button" disabled={busy || wallet.status !== "Active"} onClick={() => onDeactivate(wallet.id)}><Power size={16} />{!compact && "Deactivate"}</button>
+      <Link to={`/app/wallets/${wallet.id}`}><ExternalLink size={16} />{!compact && "Details"}</Link>
     </div>
   );
 }
 
-function AddWalletModal({ onClose }: { onClose: () => void }) {
+function WalletModal({ state, onClose, onSaved }: { state: WalletModalState; onClose: () => void; onSaved: () => void }) {
+  const editing = state.mode === "edit";
+  const [label, setLabel] = useState(editing ? state.wallet.label : "");
+  const [address, setAddress] = useState("");
+  const [network, setNetwork] = useState("SEPOLIA");
+  const [description, setDescription] = useState(editing ? state.wallet.description ?? "" : "");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    setSaving(true);
+    setError(null);
+    const metadata = description.trim() ? JSON.stringify({ note: description.trim() }) : undefined;
+    try {
+      if (state.mode === "edit") {
+        await walletService.updateWallet(state.wallet.id, { walletLabel: label, metadata });
+      } else {
+        await walletService.createWallet({ walletLabel: label, walletAddress: address, network, metadata });
+      }
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save wallet.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="modal-backdrop wallet-modal-backdrop">
       <section className="wallet-modal panel" role="dialog" aria-modal="true" aria-labelledby="add-wallet-title">
         <div className="wallet-modal-head">
-          <h2 id="add-wallet-title">Add Wallet Profile</h2>
+          <h2 id="add-wallet-title">{editing ? "Edit Wallet Profile" : "Add Wallet Profile"}</h2>
           <button className="icon-button" type="button" aria-label="Close add wallet" onClick={onClose}><X size={22} /></button>
         </div>
-        <form className="wallet-modal-form">
-          <label>Wallet Label<input placeholder="e.g. Ledger Main" /></label>
-          <label>Wallet Address<input placeholder="0x... or bc1q..." /></label>
-          <label>Blockchain Network<input /></label>
-          <label>Description (optional)<textarea placeholder="Notes about this wallet..." /></label>
+        <form className="wallet-modal-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+          <label>Wallet Label<input placeholder="e.g. Ledger Main" value={label} onChange={(event) => setLabel(event.target.value)} /></label>
+          {!editing && <label>Wallet Address<input placeholder="0x..." value={address} onChange={(event) => setAddress(event.target.value)} /></label>}
+          {!editing && <label>Blockchain Network<select value={network} onChange={(event) => setNetwork(event.target.value)}><option value="SEPOLIA">Ethereum Sepolia</option><option value="HOLESKY">Ethereum Holesky</option></select></label>}
+          <label>Description (optional)<textarea placeholder="Notes about this wallet..." value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+          {error && <p className="alert" role="alert">{error}</p>}
         </form>
         <div className="wallet-modal-actions">
           <button className="submit-secondary" type="button" onClick={onClose}>Cancel</button>
-          <button className="submit-primary" type="button" onClick={onClose}>Save Wallet</button>
+          <button className="submit-primary" type="button" disabled={saving} onClick={() => void submit()}>{saving ? "Saving..." : editing ? "Save Changes" : "Save Wallet"}</button>
         </div>
       </section>
     </div>
@@ -332,20 +370,157 @@ export function WalletFormPage() {
 
 export function WalletDetailsPage() {
   const { walletId } = useParams();
+  const id = walletId ?? "";
   const [wallet, setWallet] = useState<WalletProfile | null>(null);
-  const [state, setState] = useState("Generate challenge");
-  useEffect(() => { void walletService.getWallet(walletId ?? "").then(setWallet); }, [walletId]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [importing, setImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void walletService.getWallet(id).then((result) => { if (active) setWallet(result); });
+    return () => { active = false; };
+  }, [id, refreshKey]);
   if (!wallet) return <LoadingSkeleton rows={4} />;
-  return <div className="admin-page"><PageSection title={wallet.label} subtitle={`${wallet.network} · ${wallet.maskedAddress}`}><dl className="detail-list wide"><dt>Status</dt><dd>{wallet.status}</dd><dt>Verification</dt><dd><StatusBadge status={wallet.verificationStatus} /></dd><dt>Last activity</dt><dd>{wallet.lastActivity}</dd><dt>Description</dt><dd>{wallet.description ?? "No description"}</dd></dl><div className="risk-actions"><button className="secondary-button inline-button">Edit</button><button className="danger-button">Deactivate</button></div></PageSection><PageSection title="Wallet Ownership Verification" subtitle="Sign a server-issued challenge. Never provide a seed phrase."><div className="step-state"><strong>{state}</strong><p className="muted">States: generated, connect wallet, sign challenge, in progress, success, failed, expired.</p><button className="primary-button inline-button" onClick={() => setState("Challenge generated")}>Generate Challenge</button><button className="secondary-button inline-button" onClick={() => setState("Verification successful")}>Simulate Success</button></div></PageSection></div>;
+  const isActive = wallet.status === "Active";
+
+  const runImport = async () => {
+    setImporting(true);
+    setImportMessage(null);
+    try {
+      const result = await walletService.importHistory(id);
+      setImportMessage(
+        result.importStatus === "COMPLETED"
+          ? `Imported ${result.importedCount} transaction(s) from ${result.providerName ?? "the block explorer"}.`
+          : `Import ${result.importStatus.toLowerCase()}.`,
+      );
+    } catch (err) {
+      setImportMessage(err instanceof Error ? err.message : "Import failed.");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <div className="admin-page">
+      <PageSection title={wallet.label} subtitle={`${wallet.network} · ${wallet.maskedAddress}`}>
+        <dl className="detail-list wide">
+          <dt>Status</dt><dd>{wallet.status}</dd>
+          <dt>Verification</dt><dd><StatusBadge status={wallet.verificationStatus} /></dd>
+          <dt>Last activity</dt><dd>{wallet.lastActivity}</dd>
+          <dt>Description</dt><dd>{wallet.description ?? "No description"}</dd>
+        </dl>
+        <div className="risk-actions">
+          <button className="secondary-button inline-button" type="button" disabled={importing || !isActive} onClick={() => void runImport()}>{importing ? "Importing..." : "Import from block explorer"}</button>
+          <Link className="secondary-button inline-button" to="/app/wallets">Back to wallets</Link>
+        </div>
+        {!isActive && <p className="muted" role="note">This wallet is deactivated. Its history stays available, but importing and ownership verification are disabled until it is active.</p>}
+        {importMessage && <p className="muted" role="status">{importMessage}</p>}
+      </PageSection>
+      <WalletVerificationPanel walletId={id} verificationStatus={wallet.verificationStatus} isActive={isActive} onVerified={() => setRefreshKey((key) => key + 1)} />
+    </div>
+  );
 }
 
+interface EthereumProvider {
+  request(args: { method: string; params?: unknown[] }): Promise<unknown>;
+}
+
+function getEthereum(): EthereumProvider | undefined {
+  return (window as unknown as { ethereum?: EthereumProvider }).ethereum;
+}
+
+function WalletVerificationPanel({ walletId, verificationStatus, isActive, onVerified }: { walletId: string; verificationStatus: WalletProfile["verificationStatus"]; isActive: boolean; onVerified: () => void }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [status, setStatus] = useState<"idle" | "requesting" | "signing" | "verifying" | "success" | "failed">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<WalletVerificationResult | null>(null);
+  const busy = status === "requesting" || status === "signing" || status === "verifying";
+
+  const generateChallenge = async () => {
+    setError(null);
+    setResult(null);
+    setStatus("requesting");
+    try {
+      const challenge = await walletService.requestVerificationChallenge(walletId);
+      setMessage(challenge.messageToSign);
+      setStatus("idle");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not generate a challenge.");
+      setStatus("idle");
+    }
+  };
+
+  const signAndVerify = async () => {
+    if (!message) return;
+    setError(null);
+    setStatus("signing");
+    try {
+      const ethereum = getEthereum();
+      if (!ethereum) throw new Error("No browser wallet detected. Install MetaMask to verify ownership.");
+      const accounts = await ethereum.request({ method: "eth_requestAccounts" }) as string[];
+      const [account] = accounts;
+      if (!account) throw new Error("No wallet account was authorized.");
+      const signature = await ethereum.request({ method: "personal_sign", params: [message, account] }) as string;
+      setStatus("verifying");
+      const outcome = await walletService.verifyWallet(walletId, { signature, recoveredAddress: account, signedMessageHash: message });
+      setResult(outcome);
+      if (outcome.ownershipStatus === "VERIFIED") {
+        setStatus("success");
+        onVerified();
+      } else {
+        setStatus("failed");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Verification failed.");
+      setStatus("failed");
+    }
+  };
+
+  return (
+    <PageSection title="Wallet Ownership Verification" subtitle="Sign a server-issued challenge with your wallet. Never provide a seed phrase.">
+      <div className="step-state">
+        <p className="muted">Current status: <StatusBadge status={verificationStatus} /></p>
+        {message && (
+          <div className="verify-message">
+            <span className="muted">Message to sign:</span>
+            <code>{message}</code>
+          </div>
+        )}
+        {status === "success" && <p className="alert success" role="status">Ownership verified — this wallet is now marked Verified.</p>}
+        {status === "failed" && result && <p className="alert" role="status">The signing address did not match this wallet. This challenge failed — the wallet is still {result.ownershipStatus.toLowerCase()}. Regenerate a challenge and sign with this wallet's own account to try again.</p>}
+        {error && <p className="alert" role="alert">{error}</p>}
+        {!isActive && <p className="muted" role="note">Ownership verification is disabled for a deactivated wallet.</p>}
+        <div className="risk-actions">
+          <button className="primary-button inline-button" type="button" disabled={busy || !isActive} onClick={() => void generateChallenge()}>{status === "requesting" ? "Generating..." : message ? "Regenerate Challenge" : "Generate Challenge"}</button>
+          <button className="secondary-button inline-button" type="button" disabled={busy || !message || !isActive} onClick={() => void signAndVerify()}>{status === "signing" ? "Waiting for wallet..." : status === "verifying" ? "Verifying..." : "Connect Wallet & Sign"}</button>
+        </div>
+      </div>
+    </PageSection>
+  );
+}
+
+type RecipientModalState = { mode: "add" } | { mode: "edit" | "remove"; recipient: TrustedRecipient };
+
 export function RecipientsPage() {
-  const [items, setItems] = useState<TrustedRecipient[]>([]);
+  const [items, setItems] = useState<TrustedRecipient[] | null>(null);
   const [query, setQuery] = useState("");
-  const [modal, setModal] = useState<"add" | "edit" | "remove" | null>(null);
-  useEffect(() => { void recipientService.getRecipients().then(setItems); }, []);
-  const recipientsRows = getTrustedRecipientRows(items);
-  const filtered = recipientsRows.filter((recipient) => recipient.label.toLowerCase().includes(query.toLowerCase()) || recipient.network.toLowerCase().includes(query.toLowerCase()) || recipient.address.toLowerCase().includes(query.toLowerCase()));
+  const [networkFilter, setNetworkFilter] = useState("all");
+  const [modal, setModal] = useState<RecipientModalState | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void recipientService.getRecipients().then((list) => { if (active) setItems(list); });
+    return () => { active = false; };
+  }, [refreshKey]);
+
+  if (items === null) return <LoadingSkeleton rows={4} />;
+  const reload = () => setRefreshKey((key) => key + 1);
+  const filtered = items.filter((recipient) => {
+    const matchesQuery = recipient.label.toLowerCase().includes(query.toLowerCase()) || recipient.network.toLowerCase().includes(query.toLowerCase()) || recipient.maskedAddress.toLowerCase().includes(query.toLowerCase());
+    const matchesNetwork = networkFilter === "all" || recipient.network === networkFilter;
+    return matchesQuery && matchesNetwork;
+  });
 
   return (
     <div className="recipient-page">
@@ -354,86 +529,109 @@ export function RecipientsPage() {
           <Search size={18} aria-hidden="true" />
           <input aria-label="Search recipients" placeholder="Search recipients..." value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <select aria-label="Network filter"><option>All networks</option><option>Ethereum</option><option>Bitcoin</option><option>Cosmos</option></select>
+        <select aria-label="Network filter" value={networkFilter} onChange={(event) => setNetworkFilter(event.target.value)}>
+          <option value="all">All networks</option>
+          <option value="Ethereum Sepolia">Ethereum Sepolia</option>
+          <option value="Ethereum Holesky">Ethereum Holesky</option>
+        </select>
         <div className="wallet-toolbar-spacer" />
-        <button className="wallet-add-button" type="button" onClick={() => setModal("add")}><Plus size={18} /> Add Recipient</button>
+        <button className="wallet-add-button" type="button" onClick={() => setModal({ mode: "add" })}><Plus size={18} /> Add Recipient</button>
       </div>
-      <div className="recipient-card-grid">
-        {filtered.map((recipient) => (
-          <article className="recipient-card panel" key={recipient.id}>
-            <div className="recipient-card-head">
-              <div><strong>{recipient.label}</strong><span>{recipient.network}</span></div>
-              <span>Added {recipient.added}</span>
-            </div>
-            <code>{recipient.address}</code>
-            <p>{recipient.remarks}</p>
-            <div className="recipient-actions">
-              <button type="button" onClick={() => setModal("edit")}><Edit3 size={16} /> Edit</button>
-              <button type="button" onClick={() => setModal("remove")}><Trash2 size={16} /> Remove</button>
-            </div>
-          </article>
-        ))}
-      </div>
-      {modal && <RecipientModal mode={modal} onClose={() => setModal(null)} />}
+      {items.length === 0 ? <EmptyState title="No trusted recipients yet" /> : filtered.length === 0 ? <EmptyState title="No recipients found" /> : (
+        <div className="recipient-card-grid">
+          {filtered.map((recipient) => (
+            <article className="recipient-card panel" key={recipient.id}>
+              <div className="recipient-card-head">
+                <div><strong>{recipient.label}</strong><span>{recipient.network}</span></div>
+                <span>Added {recipient.dateAdded}</span>
+              </div>
+              <code>{recipient.maskedAddress}</code>
+              <p>{recipient.remarks}</p>
+              <div className="recipient-actions">
+                <button type="button" onClick={() => setModal({ mode: "edit", recipient })}><Edit3 size={16} /> Edit</button>
+                <button type="button" onClick={() => setModal({ mode: "remove", recipient })}><Trash2 size={16} /> Remove</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+      {modal && <RecipientModal state={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
     </div>
   );
 }
 
-function RecipientModal({ mode, onClose }: { mode: "add" | "edit" | "remove"; onClose: () => void }) {
-  const remove = mode === "remove";
+function RecipientModal({ state, onClose, onSaved }: { state: RecipientModalState; onClose: () => void; onSaved: () => void }) {
+  const remove = state.mode === "remove";
+  const editing = state.mode === "edit";
+  const existing = state.mode === "add" ? null : state.recipient;
+  const [label, setLabel] = useState(existing?.label ?? "");
+  const [address, setAddress] = useState("");
+  const [network, setNetwork] = useState("SEPOLIA");
+  const [remarks, setRemarks] = useState(existing?.remarks ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      if (state.mode === "remove") {
+        await recipientService.removeRecipient(state.recipient.id);
+      } else if (state.mode === "edit") {
+        await recipientService.updateRecipient(state.recipient.id, { recipientLabel: label, remarks: remarks || undefined });
+      } else {
+        await recipientService.addRecipient({ recipientLabel: label, recipientAddress: address, network, remarks: remarks || undefined });
+      }
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save recipient.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="modal-backdrop wallet-modal-backdrop">
       <section className="wallet-modal panel" role="dialog" aria-modal="true" aria-labelledby="trusted-recipient-modal-title">
         <div className="wallet-modal-head">
-          <h2 id="trusted-recipient-modal-title">{remove ? "Remove Trusted Recipient" : mode === "add" ? "Add Trusted Recipient" : "Edit Trusted Recipient"}</h2>
+          <h2 id="trusted-recipient-modal-title">{remove ? "Remove Trusted Recipient" : editing ? "Edit Trusted Recipient" : "Add Trusted Recipient"}</h2>
           <button className="icon-button" type="button" aria-label="Close trusted recipient dialog" onClick={onClose}><X size={22} /></button>
         </div>
-        {remove ? <p className="alert">Future transactions to this address may be considered higher risk.</p> : (
-          <form className="wallet-modal-form">
-            <label>Recipient Label<input placeholder="e.g. Alice's Savings" /></label>
-            <label>Wallet Address<input placeholder="0x... or bc1q..." /></label>
-            <label>Blockchain Network<input /></label>
-            <label>Remarks (optional)<textarea placeholder="Notes about this recipient..." /></label>
+        {remove ? <p className="alert">Remove <strong>{existing?.label}</strong>? Future transactions to this address may be considered higher risk.</p> : (
+          <form className="wallet-modal-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            <label>Recipient Label<input placeholder="e.g. Alice's Savings" value={label} onChange={(event) => setLabel(event.target.value)} /></label>
+            {!editing && <label>Wallet Address<input placeholder="0x..." value={address} onChange={(event) => setAddress(event.target.value)} /></label>}
+            {!editing && <label>Blockchain Network<select value={network} onChange={(event) => setNetwork(event.target.value)}><option value="SEPOLIA">Ethereum Sepolia</option><option value="HOLESKY">Ethereum Holesky</option></select></label>}
+            <label>Remarks (optional)<textarea placeholder="Notes about this recipient..." value={remarks} onChange={(event) => setRemarks(event.target.value)} /></label>
           </form>
         )}
+        {error && <p className="alert" role="alert">{error}</p>}
         <div className="wallet-modal-actions">
           <button className="submit-secondary" type="button" onClick={onClose}>Cancel</button>
-          <button className={remove ? "submit-primary danger" : "submit-primary"} type="button" onClick={onClose}>{remove ? "Remove" : mode === "add" ? "Continue" : "Save"}</button>
+          <button className={remove ? "submit-primary danger" : "submit-primary"} type="button" disabled={saving} onClick={() => void submit()}>{saving ? "Saving..." : remove ? "Remove" : editing ? "Save" : "Add Recipient"}</button>
         </div>
       </section>
     </div>
   );
 }
 
-interface TrustedRecipientRow {
-  id: string;
-  label: string;
-  network: string;
-  address: string;
-  remarks: string;
-  added: string;
-}
-
-function getTrustedRecipientRows(items: TrustedRecipient[]): TrustedRecipientRow[] {
-  return [
-    { id: "tr-1", label: "Alice's Savings", network: "Ethereum", address: "0x7f3a4c...d4e5", remarks: "Personal savings wallet", added: "2026-05-10" },
-    { id: "tr-2", label: "Exchange Cold Storage", network: "Bitcoin", address: "bc1qxy2k...0w1h", remarks: "Kraken cold storage", added: "2026-04-22" },
-    { id: "tr-3", label: "DeFi Protocol Vault", network: "Ethereum", address: "0x3b1da8...7f8a", remarks: "Approved protocol contract", added: "2026-03-15" },
-    { id: "tr-4", label: "Cosmos Hub Validator", network: "Cosmos", address: "cosmos1q...0z2p", remarks: "Staking validator", added: "2026-02-01" },
-  ].concat(items.length > 10 ? [] : []);
-}
-
 type SubmitStep = "details" | "review" | "result" | "submitted";
 type RecipientMode = "custom" | "trusted";
-type RiskOutcome = "low" | "medium" | "high";
+
+// Backend NetworkType enum only supports these two testnets — narrower than
+// the Ethereum/Bitcoin/Polygon options used elsewhere for wallets/recipients.
+const BACKEND_NETWORKS: { value: string; label: string }[] = [
+  { value: "SEPOLIA", label: "Ethereum Sepolia" },
+  { value: "HOLESKY", label: "Ethereum Holesky" },
+];
 
 interface TransactionDraft {
-  sourceWallet: string;
+  sourceWalletId: string;
+  sourceWalletLabel: string;
   recipientMode: RecipientMode;
   recipientAddress: string;
   trustedRecipient: string;
   amount: string;
-  asset: string;
   network: string;
   timestamp: string;
   transactionHash: string;
@@ -441,74 +639,30 @@ interface TransactionDraft {
 }
 
 const initialTransactionDraft: TransactionDraft = {
-  sourceWallet: "Ledger Main",
+  sourceWalletId: "",
+  sourceWalletLabel: "",
   recipientMode: "custom",
-  recipientAddress: "asd2134",
-  trustedRecipient: "Treasury Cold Wallet",
-  amount: "1234",
-  asset: "ETH",
-  network: "Ethereum",
-  timestamp: "2026-06-27T07:09",
-  transactionHash: "2134",
-  note: "2134",
+  recipientAddress: "",
+  trustedRecipient: "",
+  amount: "",
+  network: "SEPOLIA",
+  timestamp: new Date().toISOString().slice(0, 16),
+  transactionHash: "",
+  note: "",
 };
 
 const submitSteps = [
   { id: "details", label: "Details" },
   { id: "review", label: "Review" },
-  { id: "risk", label: "Risk Eval" },
-  { id: "result", label: "Result" },
+  { id: "submitted", label: "Result" },
 ] as const;
-
-function deriveRiskOutcome(draft: TransactionDraft): RiskOutcome {
-  const amount = Number.parseFloat(draft.amount.replace(/,/g, ""));
-  if (amount >= 10000) return "high";
-  if (amount >= 1000) return "medium";
-  return "low";
-}
-
-function riskScoreFor(outcome: RiskOutcome) {
-  if (outcome === "high") return 91;
-  if (outcome === "medium") return 64;
-  return 18;
-}
 
 function formatRecipient(draft: TransactionDraft) {
   return draft.recipientMode === "trusted" ? draft.trustedRecipient : draft.recipientAddress;
 }
 
-function getRiskResultCopy(outcome: RiskOutcome) {
-  if (outcome === "high") {
-    return {
-      title: "High Risk Classification",
-      message: "Transaction exceeds high-value threshold. Re-authentication required.",
-      factors: ["Transaction value exceeds high-risk threshold (10,000 USD equivalent)", "Recipient not in trusted list", "Similar high-value activity detected this week"],
-      action: "Approve with Re-Auth",
-      icon: ShieldAlert,
-    };
-  }
-
-  if (outcome === "medium") {
-    return {
-      title: "Medium Risk Classification",
-      message: "Elevated transaction value detected.",
-      factors: ["Transaction value exceeds standard threshold (1,000 USD equivalent)", "Recipient address format is valid"],
-      action: "Acknowledge & Confirm",
-      icon: TriangleAlert,
-    };
-  }
-
-  return {
-    title: "Low Risk Classification",
-    message: "Transaction matches expected patterns.",
-    factors: ["Amount within normal range", "Trusted recipient", "Known network"],
-    action: "Confirm Record",
-    icon: Check,
-  };
-}
-
 function SubmitProgress({ step }: { step: SubmitStep }) {
-  const activeIndex = step === "details" ? 0 : step === "review" ? 1 : 3;
+  const activeIndex = step === "details" ? 0 : step === "review" || step === "submitting" ? 1 : 2;
   return (
     <div className="submit-progress" aria-label="Transaction submission progress">
       {submitSteps.map((item, index) => {
@@ -529,19 +683,47 @@ function SubmitProgress({ step }: { step: SubmitStep }) {
 export function SubmitTransactionPage() {
   const [step, setStep] = useState<SubmitStep>("details");
   const [draft, setDraft] = useState<TransactionDraft>(initialTransactionDraft);
-  const [reauthOpen, setReauthOpen] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const outcome = deriveRiskOutcome(draft);
+  const [wallets, setWallets] = useState<WalletProfile[]>([]);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<TransactionRecord | null>(null);
 
-  function updateDraft(field: keyof TransactionDraft, value: string) {
+  useEffect(() => {
+    void walletService.getWallets().then((loaded) => {
+      setWallets(loaded);
+      if (loaded[0]) {
+        setDraft((current) => ({ ...current, sourceWalletId: loaded[0].id, sourceWalletLabel: loaded[0].label }));
+      }
+    });
+  }, []);
+
+  function updateDraft<K extends keyof TransactionDraft>(field: K, value: TransactionDraft[K]) {
     setDraft((current) => ({ ...current, [field]: value }));
   }
 
   function resetFlow() {
-    setDraft(initialTransactionDraft);
-    setReauthOpen(false);
-    setShowPassword(false);
+    setDraft((current) => ({ ...initialTransactionDraft, sourceWalletId: current.sourceWalletId, sourceWalletLabel: current.sourceWalletLabel }));
+    setSubmitError(null);
+    setSubmitted(null);
     setStep("details");
+  }
+
+  async function handleConfirmSubmission() {
+    setSubmitError(null);
+    setStep("submitting");
+    try {
+      const record = await transactionService.submitTransaction({
+        walletProfileId: draft.sourceWalletId,
+        amount: Number.parseFloat(draft.amount.replace(/,/g, "")),
+        networkType: draft.network,
+        transactionHash: draft.transactionHash,
+        transactionTimestamp: new Date(draft.timestamp).toISOString(),
+      });
+      setSubmitted(record);
+      setStep("submitted");
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Failed to submit transaction.");
+      setStep("review");
+    }
   }
 
   return (
@@ -555,15 +737,23 @@ export function SubmitTransactionPage() {
             <form className="submit-card submit-form" onSubmit={(event) => { event.preventDefault(); setStep("review"); }}>
               <label className="submit-field submit-field-full">
                 <span>Source Wallet</span>
-                <select value={draft.sourceWallet} onChange={(event) => updateDraft("sourceWallet", event.target.value)}>
-                  <option>Ledger Main</option>
-                  <option>Operations Wallet</option>
-                  <option>Treasury Cold Wallet</option>
+                <select
+                  value={draft.sourceWalletId}
+                  onChange={(event) => {
+                    const wallet = wallets.find((w) => w.id === event.target.value);
+                    setDraft((current) => ({ ...current, sourceWalletId: event.target.value, sourceWalletLabel: wallet?.label ?? "" }));
+                  }}
+                >
+                  {wallets.map((wallet) => (
+                    <option key={wallet.id} value={wallet.id}>{wallet.label}</option>
+                  ))}
                 </select>
               </label>
 
+              {/* NOTE: TransactionRecord on the backend has no recipient-address field yet
+                  (see the mapper's comment in appServices.ts), so this stays UI-only for now. */}
               <div className="submit-field submit-field-full">
-                <span>Recipient Address</span>
+                <span>Recipient Address <small className="muted">(not yet persisted by the backend)</small></span>
                 <div className="submit-segmented" aria-label="Recipient type">
                   <button className={draft.recipientMode === "custom" ? "active" : ""} type="button" onClick={() => setDraft((current) => ({ ...current, recipientMode: "custom" }))}>Custom Address</button>
                   <button className={draft.recipientMode === "trusted" ? "active" : ""} type="button" onClick={() => setDraft((current) => ({ ...current, recipientMode: "trusted" }))}>Trusted Recipient</button>
@@ -584,19 +774,11 @@ export function SubmitTransactionPage() {
                 <input value={draft.amount} onChange={(event) => updateDraft("amount", event.target.value)} placeholder="0.00" inputMode="decimal" />
               </label>
               <label className="submit-field">
-                <span>Asset</span>
-                <select value={draft.asset} onChange={(event) => updateDraft("asset", event.target.value)}>
-                  <option>ETH</option>
-                  <option>USDC</option>
-                  <option>BTC</option>
-                </select>
-              </label>
-              <label className="submit-field">
                 <span>Network</span>
                 <select value={draft.network} onChange={(event) => updateDraft("network", event.target.value)}>
-                  <option>Ethereum</option>
-                  <option>Bitcoin</option>
-                  <option>Polygon</option>
+                  {BACKEND_NETWORKS.map((network) => (
+                    <option key={network.value} value={network.value}>{network.label}</option>
+                  ))}
                 </select>
               </label>
               <label className="submit-field">
@@ -612,7 +794,7 @@ export function SubmitTransactionPage() {
                 <textarea value={draft.note} onChange={(event) => updateDraft("note", event.target.value)} placeholder="Optional note..." />
               </label>
             </form>
-            <button className="submit-primary" type="button" onClick={() => setStep("review")}>
+            <button className="submit-primary" type="button" onClick={() => setStep("review")} disabled={!draft.sourceWalletId || !draft.amount || !draft.transactionHash}>
               Review Transaction <ArrowRight size={16} aria-hidden="true" />
             </button>
           </section>
@@ -622,128 +804,43 @@ export function SubmitTransactionPage() {
           <section aria-labelledby="review-transaction-title">
             <h2 id="review-transaction-title">Review Transaction</h2>
             <dl className="submit-card review-list">
-              <div><dt>Source Wallet</dt><dd>{draft.sourceWallet}</dd></div>
+              <div><dt>Source Wallet</dt><dd>{draft.sourceWalletLabel}</dd></div>
               <div><dt>Recipient</dt><dd>{formatRecipient(draft)}</dd></div>
-              <div><dt>Trusted Recipient</dt><dd>{draft.recipientMode === "trusted" ? "Yes" : "No"}</dd></div>
-              <div><dt>Amount</dt><dd>{draft.amount} {draft.asset}</dd></div>
-              <div><dt>Network</dt><dd>{draft.network}</dd></div>
+              <div><dt>Amount</dt><dd>{draft.amount}</dd></div>
+              <div><dt>Network</dt><dd>{BACKEND_NETWORKS.find((n) => n.value === draft.network)?.label ?? draft.network}</dd></div>
               <div><dt>Timestamp</dt><dd>{draft.timestamp}</dd></div>
               <div><dt>Transaction Hash</dt><dd>{draft.transactionHash}</dd></div>
               <div><dt>Note</dt><dd>{draft.note || "None"}</dd></div>
             </dl>
-            <div className="submit-notice warning"><Info size={16} aria-hidden="true" /> Review all details carefully before submitting. This creates a transaction record for risk evaluation.</div>
+            {submitError && <div className="submit-notice danger"><TriangleAlert size={16} aria-hidden="true" /> {submitError}</div>}
+            <div className="submit-notice warning"><Info size={16} aria-hidden="true" /> Review all details carefully before submitting.</div>
             <div className="submit-actions">
               <button className="submit-secondary" type="button" onClick={() => setStep("details")}>Back</button>
-              <button className="submit-primary" type="button" onClick={() => setStep("result")}>Confirm Submission</button>
+              <button className="submit-primary" type="button" onClick={() => void handleConfirmSubmission()}>Confirm Submission</button>
             </div>
           </section>
         )}
 
-        {step === "result" && (
-          <RiskEvaluationResult
-            draft={draft}
-            outcome={outcome}
-            onCancel={() => setStep("details")}
-            onConfirm={() => setStep("submitted")}
-            onReauth={() => setReauthOpen(true)}
-          />
+        {step === "submitting" && (
+          <section className="submitted-panel" aria-labelledby="submitting-title">
+            <h2 id="submitting-title">Submitting Transaction...</h2>
+          </section>
         )}
 
-        {step === "submitted" && (
+        {step === "submitted" && submitted && (
           <section className="submitted-panel" aria-labelledby="submitted-title">
             <span className="success-icon compact"><Check size={36} aria-hidden="true" /></span>
             <h2 id="submitted-title">Transaction Record Submitted</h2>
-            <p>The record has been saved and an audit event has been generated.</p>
+            <p>The record has been saved.</p>
             <dl className="submit-card submitted-summary">
-              <div><dt>Audit Reference</dt><dd>AV-MQW0T02R</dd></div>
-              <div><dt>Risk Level</dt><dd className={`risk-text ${outcome}`}>{outcome[0].toUpperCase() + outcome.slice(1)} Risk</dd></div>
-              <div><dt>Status</dt><dd className="risk-text low">Recorded</dd></div>
+              <div><dt>Transaction ID</dt><dd>{submitted.id}</dd></div>
+              <div><dt>Risk Level</dt><dd className={`risk-text ${submitted.risk.toLowerCase()}`}>{submitted.risk} Risk</dd></div>
+              <div><dt>Status</dt><dd className="risk-text low">{submitted.approvalStatus}</dd></div>
             </dl>
             <button className="submit-primary" type="button" onClick={resetFlow}>Submit Another</button>
           </section>
         )}
       </div>
-
-      {reauthOpen && (
-        <ReAuthModal
-          draft={draft}
-          showPassword={showPassword}
-          onTogglePassword={() => setShowPassword((current) => !current)}
-          onClose={() => setReauthOpen(false)}
-          onApprove={() => {
-            setReauthOpen(false);
-            setStep("submitted");
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-function RiskEvaluationResult({ draft, outcome, onCancel, onConfirm, onReauth }: { draft: TransactionDraft; outcome: RiskOutcome; onCancel: () => void; onConfirm: () => void; onReauth: () => void }) {
-  const resultCopy = getRiskResultCopy(outcome);
-  const Icon = resultCopy.icon;
-
-  return (
-    <section aria-labelledby="risk-result-title">
-      <h2 id="risk-result-title">Risk Evaluation Result</h2>
-      <div className={`risk-result-banner ${outcome}`}>
-        <span><Icon size={24} aria-hidden="true" /></span>
-        <div>
-          <strong>{resultCopy.title}</strong>
-          <p>{resultCopy.message}</p>
-        </div>
-      </div>
-      <div className="submit-card risk-factor-card">
-        <strong>Risk Factors</strong>
-        <ul>
-          {resultCopy.factors.map((factor) => (
-            <li className={outcome} key={factor}>{outcome === "low" ? <Check size={15} /> : <TriangleAlert size={15} />} {factor}</li>
-          ))}
-        </ul>
-        <p className="sr-only">Risk score {riskScoreFor(outcome)} for {draft.amount} {draft.asset} on {draft.network}.</p>
-      </div>
-      <div className="submit-actions">
-        <button className="submit-secondary" type="button" onClick={onCancel}>Cancel</button>
-        <button className={`submit-primary ${outcome === "high" ? "danger" : outcome === "medium" ? "warning" : ""}`} type="button" onClick={outcome === "high" ? onReauth : onConfirm}>{resultCopy.action}</button>
-      </div>
-    </section>
-  );
-}
-
-function ReAuthModal({ draft, showPassword, onTogglePassword, onClose, onApprove }: { draft: TransactionDraft; showPassword: boolean; onTogglePassword: () => void; onClose: () => void; onApprove: () => void }) {
-  return (
-    <div className="modal-backdrop reauth-backdrop">
-      <section className="reauth-modal panel" role="dialog" aria-modal="true" aria-labelledby="reauth-title">
-        <div className="reauth-header">
-          <h2 id="reauth-title"><ShieldAlert size={22} aria-hidden="true" /> Re-Authentication Required</h2>
-          <button className="icon-button" type="button" aria-label="Close re-authentication" onClick={onClose}><X size={22} /></button>
-        </div>
-        <div className="reauth-alert">
-          <strong>High-Risk Transaction Approval</strong>
-          <p>Approval applies only to this specific transaction. Session expires in 5:00.</p>
-        </div>
-        <dl className="reauth-summary">
-          <div><dt>Amount:</dt><dd>{Number(draft.amount).toLocaleString()} {draft.asset}</dd></div>
-          <div><dt>Recipient:</dt><dd>{formatRecipient(draft)}</dd></div>
-          <div><dt>Network:</dt><dd>{draft.network}</dd></div>
-        </dl>
-        <label className="submit-field">
-          <span>Current Password</span>
-          <div className="reauth-password">
-            <input type={showPassword ? "text" : "password"} defaultValue="password1" />
-            <button className="icon-button" type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={onTogglePassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
-          </div>
-        </label>
-        <label className="submit-field">
-          <span>Authenticator Code (6 digits)</span>
-          <input className="otp-input" inputMode="numeric" maxLength={6} placeholder="0 0 0 0 0 0" />
-        </label>
-        <div className="submit-actions">
-          <button className="submit-secondary" type="button" onClick={onClose}>Cancel</button>
-          <button className="submit-primary danger" type="button" onClick={onApprove}>Approve High-Risk Transaction</button>
-        </div>
-      </section>
     </div>
   );
 }

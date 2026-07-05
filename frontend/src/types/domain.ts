@@ -9,6 +9,7 @@ export enum AccountStatus {
   Locked = "Locked",
   Disabled = "Disabled",
   PasswordResetRequired = "Password reset required",
+  PendingVerification = "Pending verification",
 }
 
 export enum RiskLevel {
@@ -54,6 +55,11 @@ export interface CurrentUser {
   status: AccountStatus;
 }
 
+export interface AdminUserHistoryEntry {
+  label: string;
+  at: string;
+}
+
 export interface AdminUser {
   id: string;
   displayName: string;
@@ -70,6 +76,7 @@ export interface AdminUser {
   disabledReason?: string;
   attentionReason?: string;
   isCurrentAdmin?: boolean;
+  history?: AdminUserHistoryEntry[];
 }
 
 export interface AdminActionRecord {

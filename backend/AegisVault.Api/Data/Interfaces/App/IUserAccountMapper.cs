@@ -1,5 +1,5 @@
 namespace AegisVault.Api.Data.Interfaces.App;
 
-public interface IUserAccountMapper
+public interface IUserAccountMapper : iUserAccountReadMapper, iUserAccountWriteMapper
 {
 }
