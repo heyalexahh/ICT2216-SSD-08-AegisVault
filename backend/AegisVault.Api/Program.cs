@@ -53,41 +53,45 @@ auditDbDataSourceBuilder.MapEnum<AuditExportStatus>("audit.export_status");
 auditDbDataSourceBuilder.MapEnum<AuditVerificationResult>("audit.verification_result");
 var auditDbDataSource = auditDbDataSourceBuilder.Build();
 
+// EF-level MapEnum takes the schema as a separate argument. Embedding it in the name
+// ("audit.event_type") makes EF quote the whole string as a single identifier when it
+// emits SQL casts for inline enum constants, which fails with 42704 "type does not exist".
+// (The NpgsqlDataSourceBuilder.MapEnum calls above are core Npgsql, where dotted names are correct.)
 builder.Services.AddDbContext<AuditDbContext>(options =>
     options.UseNpgsql(auditDbDataSource, npgsqlOptions =>
     {
-        npgsqlOptions.MapEnum<AuditEventType>("audit.event_type");
-        npgsqlOptions.MapEnum<AuditSeverity>("audit.severity");
-        npgsqlOptions.MapEnum<AuditTargetType>("audit.target_type");
-        npgsqlOptions.MapEnum<AuditExportFormat>("audit.export_format");
-        npgsqlOptions.MapEnum<AuditExportStatus>("audit.export_status");
-        npgsqlOptions.MapEnum<AuditVerificationResult>("audit.verification_result");
+        npgsqlOptions.MapEnum<AuditEventType>("event_type", "audit");
+        npgsqlOptions.MapEnum<AuditSeverity>("severity", "audit");
+        npgsqlOptions.MapEnum<AuditTargetType>("target_type", "audit");
+        npgsqlOptions.MapEnum<AuditExportFormat>("export_format", "audit");
+        npgsqlOptions.MapEnum<AuditExportStatus>("export_status", "audit");
+        npgsqlOptions.MapEnum<AuditVerificationResult>("verification_result", "audit");
     }));
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(appDbDataSource, npgsqlOptions =>
     {
-        npgsqlOptions.MapEnum<UserRole>("users.user_role");
-        npgsqlOptions.MapEnum<AccountStatus>("users.account_status");
-        npgsqlOptions.MapEnum<ClientType>("users.client_type");
-        npgsqlOptions.MapEnum<RecoveryCodeType>("users.recovery_code_type");
-        npgsqlOptions.MapEnum<ReauthPurpose>("users.reauth_purpose");
-        npgsqlOptions.MapEnum<SeverityLevel>("users.severity_level");
-        npgsqlOptions.MapEnum<ChallengeStatus>("users.challenge_status");
-        npgsqlOptions.MapEnum<NotificationEventType>("users.notification_event_type");
-        npgsqlOptions.MapEnum<NotificationChannel>("users.notification_channel");
-        npgsqlOptions.MapEnum<DeliveryStatus>("users.delivery_status");
-        npgsqlOptions.MapEnum<ScopeType>("users.scope_type");
-        npgsqlOptions.MapEnum<ActionType>("users.action_type");
-        npgsqlOptions.MapEnum<RiskParameterDataType>("users.risk_parameter_data_type");
-        npgsqlOptions.MapEnum<NetworkType>("users.network_type");
-        npgsqlOptions.MapEnum<RecipientStatus>("users.recipient_status");
-        npgsqlOptions.MapEnum<WalletOwnershipStatus>("users.wallet_ownership_status");
-        npgsqlOptions.MapEnum<ImportStatus>("users.import_status");
-        npgsqlOptions.MapEnum<TransactionSourceType>("users.transaction_source_type");
-        npgsqlOptions.MapEnum<TransactionStatus>("users.transaction_status");
-        npgsqlOptions.MapEnum<RiskLevel>("users.risk_level");
-        npgsqlOptions.MapEnum<ApprovalStatus>("users.approval_status");
+        npgsqlOptions.MapEnum<UserRole>("user_role", "users");
+        npgsqlOptions.MapEnum<AccountStatus>("account_status", "users");
+        npgsqlOptions.MapEnum<ClientType>("client_type", "users");
+        npgsqlOptions.MapEnum<RecoveryCodeType>("recovery_code_type", "users");
+        npgsqlOptions.MapEnum<ReauthPurpose>("reauth_purpose", "users");
+        npgsqlOptions.MapEnum<SeverityLevel>("severity_level", "users");
+        npgsqlOptions.MapEnum<ChallengeStatus>("challenge_status", "users");
+        npgsqlOptions.MapEnum<NotificationEventType>("notification_event_type", "users");
+        npgsqlOptions.MapEnum<NotificationChannel>("notification_channel", "users");
+        npgsqlOptions.MapEnum<DeliveryStatus>("delivery_status", "users");
+        npgsqlOptions.MapEnum<ScopeType>("scope_type", "users");
+        npgsqlOptions.MapEnum<ActionType>("action_type", "users");
+        npgsqlOptions.MapEnum<RiskParameterDataType>("risk_parameter_data_type", "users");
+        npgsqlOptions.MapEnum<NetworkType>("network_type", "users");
+        npgsqlOptions.MapEnum<RecipientStatus>("recipient_status", "users");
+        npgsqlOptions.MapEnum<WalletOwnershipStatus>("wallet_ownership_status", "users");
+        npgsqlOptions.MapEnum<ImportStatus>("import_status", "users");
+        npgsqlOptions.MapEnum<TransactionSourceType>("transaction_source_type", "users");
+        npgsqlOptions.MapEnum<TransactionStatus>("transaction_status", "users");
+        npgsqlOptions.MapEnum<RiskLevel>("risk_level", "users");
+        npgsqlOptions.MapEnum<ApprovalStatus>("approval_status", "users");
     }));
 
 // Data Protection is required by AuthenticationControl to encrypt TOTP secrets.
