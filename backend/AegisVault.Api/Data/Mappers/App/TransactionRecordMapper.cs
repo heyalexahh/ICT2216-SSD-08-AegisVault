@@ -1,4 +1,5 @@
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Data.UnitOfWork;
 using AegisVault.Api.Domain.Entities.App;
 using Microsoft.EntityFrameworkCore;
 

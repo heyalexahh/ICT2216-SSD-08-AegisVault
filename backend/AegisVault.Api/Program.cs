@@ -104,8 +104,14 @@ builder.Services.AddScoped<IAuditAnchorMapper, AuditAnchorMapper>();
 builder.Services.AddScoped<IAuditExportMapper, AuditExportMapper>();
 builder.Services.AddScoped<IAuditVerificationMapper, AuditVerificationMapper>();
 builder.Services.AddScoped<INotificationMapper, NotificationMapper>();
+builder.Services.AddScoped<ITransactionRecordMapper, TransactionRecordMapper>();
+builder.Services.AddScoped<ITransactionApprovalMapper, TransactionApprovalMapper>();
 builder.Services.AddScoped<ISystemRiskParametersMapper, SystemRiskParametersMapper>();
 builder.Services.AddScoped<IUserRiskThresholdMapper, UserRiskThresholdMapper>();
+builder.Services.AddScoped<RiskEvaluationControl>();
+builder.Services.AddScoped<INotificationSender, NotificationControl>();
+builder.Services.AddScoped<TransactionControl>();
+builder.Services.AddScoped<TransactionApprovalsControl>();
 
 // Function 3 - Wallet & Trusted Recipient management (UC-04, UC-05).
 builder.Services.AddScoped<IWalletProfileMapper, WalletProfileMapper>();

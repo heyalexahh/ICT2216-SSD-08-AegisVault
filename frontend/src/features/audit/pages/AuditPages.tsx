@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   Anchor,
@@ -23,21 +23,9 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { LoadingSkeleton, Toast } from "../../../components/common/Feedback";
+import { StaggeredCards } from "../../../components/common/Motion";
 import { auditService } from "../../../services/appServices";
-import { Role, SeverityLevel, type AuditEvent } from "../../../types/domain";
-
-const auditLogRows: AuditEvent[] = [
-  { id: "aud-1056", sequence: 1056, timestamp: "2026-06-27 11:14:22", actor: "USR-0x4f2a", role: Role.User, eventType: "ACCOUNT_LOCKED", category: "Session Management", target: "Account", severity: SeverityLevel.High, result: "Successful", chain: "Verified", review: "Unreviewed", previousHash: "71ac9e5b2f8d...a21f", entryHash: "d91f34aa09cc...7b84" },
-  { id: "aud-1055", sequence: 1055, timestamp: "2026-06-27 09:31:08", actor: "USR-0x7c1b", role: Role.User, eventType: "HIGH_RISK_APPROVED", category: "High-Risk Approval", target: "Transaction", severity: SeverityLevel.Critical, result: "Successful", chain: "Verified", review: "Unreviewed", previousHash: "8aa231ff00de...7710", entryHash: "9cce23b91ab0...1200" },
-  { id: "aud-1054", sequence: 1054, timestamp: "2026-06-27 09:30:44", actor: "USR-0x7c1b", role: Role.User, eventType: "REAUTH_SUCCESS", category: "Authentication", target: "Session", severity: SeverityLevel.Medium, result: "Successful", chain: "Verified", review: "Reviewed", previousHash: "0911bca7e9dd...ca10", entryHash: "1200cd88af44...901a" },
-  { id: "aud-1053", sequence: 1053, timestamp: "2026-06-27 08:15:01", actor: "USR-0x2e9c", role: Role.User, eventType: "LOGIN_SUCCESS", category: "Authentication", target: "Session", severity: SeverityLevel.Info, result: "Successful", chain: "Not Yet Verified", review: "Unreviewed", previousHash: "a0a0b0198271...981a", entryHash: "8100fabcd778...1ef0" },
-  { id: "aud-1052", sequence: 1052, timestamp: "2026-06-26 22:07:33", actor: "ADM-0001", role: Role.Administrator, eventType: "RISK_CONFIG_CHANGED", category: "Administration", target: "System", severity: SeverityLevel.High, result: "Successful", chain: "Verified", review: "Reviewed", previousHash: "728abc...918a", entryHash: "910fab...778c" },
-  { id: "aud-1051", sequence: 1051, timestamp: "2026-06-26 20:14:55", actor: "AUD-0001", role: Role.Auditor, eventType: "AUDIT_LOG_VIEWED", category: "Audit Access", target: "Audit Log", severity: SeverityLevel.Info, result: "Successful", chain: "Verified", review: "Unreviewed", previousHash: "829abc...117a", entryHash: "010fab...478c" },
-  { id: "aud-1050", sequence: 1050, timestamp: "2026-06-26 18:44:12", actor: "USR-0x9a3d", role: Role.User, eventType: "TOTP_FAILURE", category: "Authentication", target: "Session", severity: SeverityLevel.Medium, result: "Failed", chain: "Verified", review: "Unreviewed", previousHash: "229abc...117a", entryHash: "210fab...478c" },
-  { id: "aud-1049", sequence: 1049, timestamp: "2026-06-26 17:30:00", actor: "USR-0x3b2c", role: Role.User, eventType: "WALLET_VERIFIED", category: "Wallet Management", target: "Wallet", severity: SeverityLevel.Info, result: "Successful", chain: "Verified", review: "Unreviewed", previousHash: "329abc...117a", entryHash: "310fab...478c" },
-  { id: "aud-1048", sequence: 1048, timestamp: "2026-06-26 15:22:40", actor: "ADM-0001", role: Role.Administrator, eventType: "ACCOUNT_UNLOCKED", category: "Administration", target: "Account", severity: SeverityLevel.High, result: "Successful", chain: "Verified", review: "Reviewed", previousHash: "429abc...117a", entryHash: "410fab...478c" },
-  { id: "aud-1047", sequence: 1047, timestamp: "2026-06-26 14:00:05", actor: "USR-0x6d4e", role: Role.User, eventType: "TX_RISK_EVALUATED", category: "Transaction Risk Eval", target: "Transaction", severity: SeverityLevel.Medium, result: "Successful", chain: "Verified", review: "Unreviewed", previousHash: "529abc...117a", entryHash: "510fab...478c" },
-];
+import { SeverityLevel, type AuditEvent } from "../../../types/domain";
 
 type AuditLogFilters = {
   from: string;
@@ -46,35 +34,57 @@ type AuditLogFilters = {
   eventType: string;
 };
 
+function formatCount(value: number | null | undefined) {
+  return (value ?? 0).toLocaleString();
+}
+
+function formatMaybeDate(value: string | null | undefined) {
+  if (!value) return "Not yet recorded";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+}
+
+function displaySequence(value?: number | null) {
+  return value ? `#${value.toLocaleString()}` : "-";
+}
+
 export function AuditOverviewPage() {
   const [data, setData] = useState<Awaited<ReturnType<typeof auditService.getOverview>> | null>(null);
   useEffect(() => { void auditService.getOverview().then(setData); }, []);
   if (!data) return <LoadingSkeleton rows={8} />;
+  const maxEventTypeCount = Math.max(1, ...data.eventTypeDistribution.map((item) => item.count));
   return (
     <div className="audit-overview-page">
-      <div className="audit-metric-grid">
-        <AuditMetric title="Total Audit Events" value="1,036" detail="+156 vs. last month" icon={<Database />} chip="All Periods" />
-        <AuditMetric title="Critical Security Events" value="23" detail="12 unresolved in 24 hrs" icon={<ShieldAlert />} chip="Needs Review" tone="danger" />
-        <AuditMetric title="Audit Chain Status" value="Healthy" detail="Last verified: 09:00 today" icon={<Shield />} chip="Verified" />
-        <AuditMetric title="Latest Audit Anchor" value="ANC-042" detail="Seq 1000-1056 Â· Jun 27" icon={<Anchor />} chip="Anchored" tone="info" />
-        <AuditMetric title="Failed Auth Events" value="47" detail="Login: 35 Â· TOTP: 9 Â· Recovery: 3" icon={<LockKeyhole />} chip="This Week" tone="warning" />
-        <AuditMetric title="High-Risk Tx Approvals" value="31" detail="Approved: 28 Â· Rejected / Cancelled: 3" icon={<TrendingUp />} chip="Jun 27" tone="pink" />
-        <AuditMetric title="Export Activity" value="8" detail="0 failed Â· Last: 08:45 today" icon={<Download />} chip="This Week" tone="info" />
-        <AuditMetric title="Auditor Access Activity" value="94" detail="Views: 87 Â· Verifications: 5 Â· Exports: 2" icon={<Eye />} chip="This Week" />
-      </div>
+      <StaggeredCards className="audit-metric-grid">
+        <AuditMetric title="Total Audit Events" value={formatCount(data.total)} detail="Rows in audit.audit_log" icon={<Database />} chip="Database" />
+        <AuditMetric title="Critical Security Events" value={formatCount(data.critical)} detail="Severity = CRITICAL" icon={<ShieldAlert />} chip="Needs Review" tone="danger" />
+        <AuditMetric title="Audit Chain Status" value={data.chainStatus} detail={"Last verified: " + formatMaybeDate(data.lastVerifiedAt)} icon={<Shield />} chip={data.chainStatus} />
+        <AuditMetric title="Latest Audit Anchor" value={data.latestAnchor ?? "None"} detail={data.latestAnchorDetail} icon={<Anchor />} chip={data.latestAnchor ? "Anchored" : "No Anchor"} tone="info" />
+        <AuditMetric title="Failed Auth Events" value={formatCount(data.failedAuthEvents)} detail="LOGIN_FAILURE / ACCOUNT_LOCKOUT" icon={<LockKeyhole />} chip="Database" tone="warning" />
+        <AuditMetric title="High-Risk Tx Approvals" value={formatCount(data.highRiskApprovals)} detail="High-risk transaction audit events" icon={<TrendingUp />} chip="Database" tone="pink" />
+        <AuditMetric title="Export Activity" value={formatCount(data.exportActivity)} detail={String(data.failedExportActivity) + " failed exports"} icon={<Download />} chip="Database" tone="info" />
+        <AuditMetric title="Auditor Access Activity" value={formatCount(data.auditorAccessActivity)} detail="AUDIT_LOG_VIEWED events" icon={<Eye />} chip="Database" />
+      </StaggeredCards>
       <section className="panel audit-trend-card">
         <div className="audit-section-head"><div><h2>Security Event Trend</h2><p>Audit events by category over selected period</p></div><div className="audit-range-tabs"><button>24 Hours</button><button className="active">7 Days</button><button>30 Days</button></div></div>
         <div className="audit-area-chart" aria-hidden="true" />
-        <p className="muted">Text summary: Login successes averaged 143/day. 2 account lockouts detected. Risk events stable.</p>
+        <p className="muted">Text summary: {data.total === 0 ? "No audit rows found in audit.audit_log yet." : formatCount(data.total) + " audit rows loaded from the audit database."}</p>
       </section>
       <div className="audit-two-grid">
-        <section className="panel audit-distribution-card"><h2>Event Severity Distribution</h2><p>Click a severity to filter the audit log</p><div className="audit-donut-row"><div className="audit-donut"><strong>1,036</strong><span>total</span></div><AuditLegend /></div></section>
-        <section className="panel audit-type-card"><h2>Event Type Distribution</h2><p>Most frequent event categories</p>{["Authentication", "Tx Risk Evaluation", "High-Risk Approval", "Administration", "Audit Access", "Other"].map((label, index) => <div className="audit-horizontal-bar" key={label}><span>{label}</span><i style={{ width: `${92 - index * 10}%` }} /></div>)}</section>
+        <section className="panel audit-distribution-card"><h2>Event Severity Distribution</h2><p>Click a severity to filter the audit log</p><div className="audit-donut-row"><div className="audit-donut"><strong>{formatCount(data.total)}</strong><span>total</span></div><AuditLegend items={data.severityDistribution} /></div></section>
+        <section className="panel audit-type-card"><h2>Event Type Distribution</h2><p>Most frequent event categories</p>{data.eventTypeDistribution.length === 0 ? <p className="muted">No audit event types recorded yet.</p> : data.eventTypeDistribution.map((item, index) => <div className="audit-horizontal-bar" key={item.label}><span>{item.label}</span><i style={{ width: String(Math.max(4, item.count / maxEventTypeCount * 92)) + "%", "--bar-index": index } as CSSProperties} /></div>)}</section>
       </div>
-      <section className="panel audit-integrity-strip"><div><h2><ShieldCheck size={22} /> Audit Integrity Status</h2><p><span>Chain Healthy</span> Â· Last verified: 2026-06-27 09:00</p></div><Link to="/audit/integrity">Verify Entire Chain</Link><div className="audit-integrity-metrics">{["Total Entries|1,056", "First Sequence|#1", "Latest Sequence|#1,056", "Last Verified|#1,056", "Signing Key|KEY-2026-001", "Hash Continuity|Intact âœ“"].map((item) => { const [label, value] = item.split("|"); return <div key={label}><span>{label}</span><strong>{value}</strong></div>; })}</div></section>
-      <AuditTablePanel title="Events Requiring Attention" rows={auditLogRows.slice(0, 5)} attention />
-      <AuditTablePanel title="Recent Audit Events" rows={auditLogRows.slice(0, 6)} />
-      <div className="audit-two-grid"><AuditActivityPanel /><AuditHealthPanel /></div>
+      <section className="panel audit-integrity-strip"><div><h2><ShieldCheck size={22} /> Audit Integrity Status</h2><p><span>{data.chainStatus}</span> | Last verified: {formatMaybeDate(data.integrity.lastVerifiedAt)}</p></div><Link to="/audit/integrity">Verify Entire Chain</Link><div className="audit-integrity-metrics">{[
+        ["Total Entries", formatCount(data.integrity.totalEntries)],
+        ["First Sequence", displaySequence(data.integrity.firstSequence)],
+        ["Latest Sequence", displaySequence(data.integrity.latestSequence)],
+        ["Last Verified", displaySequence(data.integrity.lastVerifiedSequence)],
+        ["Signing Key", data.integrity.signingKey ?? "-"],
+        ["Hash Continuity", data.integrity.hashContinuity],
+      ].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div></section>
+      <AuditTablePanel title="Events Requiring Attention" rows={data.attentionEvents} attention />
+      <AuditTablePanel title="Recent Audit Events" rows={data.events} />
+      <div className="audit-two-grid"><AuditActivityPanel rows={data.events} /><AuditHealthPanel items={data.health} /></div>
     </div>
   );
 }
@@ -89,8 +99,11 @@ export function AuditLogsPage() {
   const [datePreset, setDatePreset] = useState("7d");
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [toast, setToast] = useState<string | null>(null);
-  const eventTypes = Array.from(new Set(auditLogRows.map((event) => event.eventType)));
-  const filteredRows = auditLogRows.filter((event) => {
+  const [rows, setRows] = useState<AuditEvent[] | null>(null);
+  useEffect(() => { void auditService.getLogs().then(setRows); }, []);
+  if (!rows) return <LoadingSkeleton rows={8} />;
+  const eventTypes = Array.from(new Set(rows.map((event) => event.eventType)));
+  const filteredRows = rows.filter((event) => {
     const eventDate = event.timestamp.slice(0, 10);
     return (
       (!appliedFilters.from || eventDate >= appliedFilters.from) &&
@@ -252,7 +265,9 @@ export function AuditEventDetailsPage() {
     setToast(`${label} copied.`);
   }
 
-  function verifyEvent() {
+  async function verifyEvent() {
+    const updated = await auditService.markReviewed(auditEvent.id);
+    setEvent(updated);
     setVerified(true);
     setToast(`Audit #${auditEvent.sequence} verified and marked correct.`);
   }
@@ -388,10 +403,10 @@ export function ExportEvidencePage() {
         <section className="panel export-scope-card">
           <h2><Download size={22} /> Export Scope</h2>
           <div className="export-form-grid">
-            <DatePickerButton label="Date Range â€” From" value={dateFrom} onChange={setDateFrom} />
-            <DatePickerButton label="Date Range â€” To" value={dateTo} onChange={setDateTo} />
-            <label>Sequence â€” From<input defaultValue="800" /></label>
-            <label>Sequence â€” To<input defaultValue="1056" /></label>
+            <DatePickerButton label="Date Range - From" value={dateFrom} onChange={setDateFrom} />
+            <DatePickerButton label="Date Range - To" value={dateTo} onChange={setDateTo} />
+            <label>Sequence - From<input defaultValue="800" /></label>
+            <label>Sequence - To<input defaultValue="1056" /></label>
             <label>Event Category<input /></label>
             <label>Minimum Severity<input /></label>
             <label>Export Purpose *<input placeholder="e.g. Compliance audit Q2 2026" /></label>
@@ -426,10 +441,14 @@ function AuditMetric({ title, value, detail, icon, chip, tone = "success" }: { t
 
 function AuditTablePanel({ title, rows, attention = false, logs = false, totalRows = rows.length }: { title: string; rows: AuditEvent[]; attention?: boolean; logs?: boolean; totalRows?: number }) {
   const [marked, setMarked] = useState(() => new Set(rows.filter((event) => event.review === "Reviewed").map((event) => event.id)));
+  async function markReviewed(eventId: string) {
+    setMarked((current) => new Set(current).add(eventId));
+    await auditService.markReviewed(eventId);
+  }
   return (
     <section className="panel audit-table-panel">
       <div className="audit-section-head">
-        <h2>{title}{attention && <span>3 unreviewed</span>}</h2>
+        <h2>{title}{attention && <span>{rows.length} unreviewed</span>}</h2>
         {!logs && <Link to="/audit/logs">View all <ArrowRight size={14} /></Link>}
       </div>
       <div className="audit-table-scroll">
@@ -454,7 +473,7 @@ function AuditTablePanel({ title, rows, attention = false, logs = false, totalRo
                   <td><AuditSeverityBadge severity={event.severity} /></td>
                   <td className={event.result === "Failed" ? "danger-text" : "success-text"}>{event.result}</td>
                   <td><span className={`audit-chain-badge ${chainTone}`}>{event.chain}</span></td>
-                  <td>{reviewed ? <span className="success-text">âœ“ Reviewed</span> : <button className="audit-mark-button" type="button" onClick={() => setMarked((current) => new Set(current).add(event.id))}>Mark</button>}</td>
+                  <td>{reviewed ? <span className="success-text">Reviewed</span> : <button className="audit-mark-button" type="button" onClick={() => void markReviewed(event.id)}>Mark</button>}</td>
                   <td><Link className="audit-row-link" to={`/audit/logs/${event.id}`} aria-label={`Open audit event ${event.sequence}`}><ExternalLink size={15} /></Link></td>
                 </tr>
               );
@@ -462,23 +481,25 @@ function AuditTablePanel({ title, rows, attention = false, logs = false, totalRo
           </tbody>
         </table>
       </div>
-      {logs && <div className="history-pagination"><span>{rows.length} shown Â· {totalRows} results</span><div><button><ChevronLeft size={16} /></button><button className="active">1</button><button>2</button><button><ChevronRight size={16} /></button></div></div>}
+      {logs && <div className="history-pagination"><span>{rows.length} shown | {totalRows} results</span><div><button><ChevronLeft size={16} /></button><button className="active">1</button><button>2</button><button><ChevronRight size={16} /></button></div></div>}
     </section>
   );
 }
 
 function AuditSeverityBadge({ severity }: { severity: SeverityLevel }) {
   const tone = severity === SeverityLevel.Critical ? "danger" : severity === SeverityLevel.High ? "warning" : severity === SeverityLevel.Medium ? "info" : "neutral";
-  return <span className={`audit-severity ${tone}`}>â— {severity}</span>;
+  return <span className={`audit-severity ${tone}`}>{severity}</span>;
 }
 
 function VerificationHistory() {
-  const rows = ["VER-2026062700|AUD-0001|Full chain|#1-1,056|09:00:00|1m 34s|Passed|-", "VER-2026062600|AUD-0001|New since last|#980-1,030|14:00:01|47s|Passed|-", "VER-2026062201|AUD-0001|Custom range|#800-900|11:15:00|42s|Passed|-", "VER-2026062001|AUD-0001|Full chain|#1-950|08:00:00|2m 11s|Passed|-", "VER-2026061801|AUD-0002|Custom range|#500-600|16:30:00|28s|Failed|#574"];
-  return <section className="panel verification-history"><div className="audit-section-head"><h2>Verification History</h2><ChevronDown size={18} /></div><table><thead><tr><th>Reference</th><th>Started By</th><th>Scope</th><th>Range</th><th>Start Time</th><th className="metric">Duration</th><th>Result</th><th className="metric">Failed Seq</th><th>Report</th></tr></thead><tbody>{rows.map((row) => { const c = row.split("|"); return <tr key={row}><td>{c[0]}</td><td>{c[1]}</td><td>{c[2]}</td><td>{c[3]}</td><td>{formatTableTime(c[4])}</td><td className="metric">{c[5]}</td><td className={c[6] === "Failed" ? "danger-text" : "success-text"}>{c[6]}</td><td className="metric">{c[7]}</td><td><button className="link-button">View</button></td></tr>; })}</tbody></table></section>;
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof auditService.getVerificationHistory>> | null>(null);
+  useEffect(() => { void auditService.getVerificationHistory().then(setRows); }, []);
+  if (!rows) return <LoadingSkeleton rows={4} />;
+  return <section className="panel verification-history"><div className="audit-section-head"><h2>Verification History</h2><ChevronDown size={18} /></div><table><thead><tr><th>Reference</th><th>Started By</th><th>Scope</th><th>Range</th><th>Start Time</th><th className="metric">Duration</th><th>Result</th><th className="metric">Failed Seq</th><th>Report</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={9}>No verification records found in audit.audit_verification.</td></tr> : rows.map((row) => <tr key={row.reference}><td>{row.reference}</td><td>{row.startedBy}</td><td>{row.scope}</td><td>{row.range}</td><td>{formatMaybeDate(row.startTime)}</td><td className="metric">{row.duration}</td><td className={row.result === "Failed" ? "danger-text" : "success-text"}>{row.result}</td><td className="metric">{row.failedSequence}</td><td><button className="link-button">View</button></td></tr>)}</tbody></table></section>;
 }
 
 function ExportPreview({ onBack, onGenerate }: { onBack: () => void; onGenerate: () => void }) {
-  return <section className="panel export-preview-card"><h2>Export Preview</h2><div className="export-preview-metrics">{["Records|257", "Sequence Range|#800-1056", "Signatures|257", "Anchors|10", "File Size|46 KB"].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div><dl><dt>Purpose</dt><dd>asdf</dd><dt>Case Ref</dt><dd>â€”</dd><dt>Date Range</dt><dd>2026-06-01 â†’ 2026-06-27</dd><dt>Category</dt><dd>All</dd><dt>Severity</dt><dd>All</dd></dl><p className="submit-notice warning"><ShieldAlert size={16} /> This export will itself be recorded as an audit event. Download links expire after 30 days.</p><div className="submit-actions"><button className="submit-secondary" onClick={onBack}>Back</button><button className="submit-primary" onClick={onGenerate}><Shield size={16} /> Generate Tamper-Evident Export</button></div></section>;
+  return <section className="panel export-preview-card"><h2>Export Preview</h2><div className="export-preview-metrics">{["Records|257", "Sequence Range|#800-1056", "Signatures|257", "Anchors|10", "File Size|46 KB"].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div><dl><dt>Purpose</dt><dd>Compliance audit Q2 2026</dd><dt>Case Ref</dt><dd>-</dd><dt>Date Range</dt><dd>2026-06-01 to 2026-06-27</dd><dt>Category</dt><dd>All</dd><dt>Severity</dt><dd>All</dd></dl><p className="submit-notice warning"><ShieldAlert size={16} /> This export will itself be recorded as an audit event. Download links expire after 30 days.</p><div className="submit-actions"><button className="submit-secondary" onClick={onBack}>Back</button><button className="submit-primary" onClick={onGenerate}><Shield size={16} /> Generate Tamper-Evident Export</button></div></section>;
 }
 
 function DatePickerButton({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
@@ -502,26 +523,21 @@ function DatePickerButton({ label, value, onChange }: { label: string; value: st
   );
 }
 
-function formatTableTime(value: string) {
-  const [hourValue, minuteValue] = value.split(":").map(Number);
-  const period = hourValue >= 12 ? "PM" : "AM";
-  const hour = hourValue % 12 || 12;
-  return `${hour}:${String(minuteValue).padStart(2, "0")} ${period}`;
-}
-
 function ExportHistory() {
-  const rows = ["EXP-2026062701|AUD-0001|Compliance audit Q2|Jun 1-Jun 27|257|08:45:00|2026-07-27|Ready", "EXP-2026062001|AUD-0001|Security review|May 1-Jun 20|461|14:00:00|2026-07-20|Ready", "EXP-2026061801|AUD-0002|Incident investigation|Jun 10-Jun 18|81|09:30:00|2026-07-18|Expired", "EXP-2026061001|AUD-0001|Monthly review|May 1-May 31|100|16:00:00|2026-07-10|Downloaded", "EXP-2026060501|AUD-0001|Test export|Jun 1-Jun 5|31|11:00:00|2026-07-05|Failed"];
-  return <section className="panel export-history"><div className="audit-section-head"><h2>Export History</h2><ChevronDown size={18} /></div><table><thead><tr><th>Reference</th><th>Requested By</th><th>Purpose</th><th>Date Range</th><th className="numeric">Records</th><th>Created</th><th>Expires</th><th>Status</th></tr></thead><tbody>{rows.map((row) => { const cells = row.split("|"); return <tr key={row}><td>{cells[0]}</td><td>{cells[1]}</td><td>{cells[2]}</td><td>{cells[3]}</td><td className="numeric">{cells[4]}</td><td>{formatTableTime(cells[5])}</td><td>{cells[6]}</td><td><span className={`export-status ${cells[7].toLowerCase()}`}>{cells[7]}</span></td></tr>; })}</tbody></table></section>;
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof auditService.getExports>> | null>(null);
+  useEffect(() => { void auditService.getExports().then(setRows); }, []);
+  if (!rows) return <LoadingSkeleton rows={4} />;
+  return <section className="panel export-history"><div className="audit-section-head"><h2>Export History</h2><ChevronDown size={18} /></div><table><thead><tr><th>Reference</th><th>Requested By</th><th>Purpose</th><th>Date Range</th><th className="numeric">Records</th><th>Created</th><th>Expires</th><th>Status</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={8}>No export records found in audit.audit_export.</td></tr> : rows.map((row) => <tr key={row.reference}><td>{row.reference}</td><td>{row.requestedBy}</td><td>{row.purpose}</td><td>{row.dateRange}</td><td className="numeric">{row.records}</td><td>{formatMaybeDate(row.created)}</td><td>{formatMaybeDate(row.expires)}</td><td><span className={`export-status ${row.status.toLowerCase()}`}>{row.status}</span></td></tr>)}</tbody></table></section>;
 }
 
-function AuditLegend() {
-  return <div className="audit-legend">{["Critical|23|+3", "High|87|+12", "Medium|234|-8", "Low|398|+21", "Informational|294|+45"].map((item) => { const [label, value, delta] = item.split("|"); return <span key={label}><i />{label}<b>{value}</b><em>{delta}</em></span>; })}</div>;
+function AuditLegend({ items }: { items: { label: string; count: number }[] }) {
+  return <div className="audit-legend">{items.length === 0 ? <span><i />No severity rows<b>0</b><em /></span> : items.map((item) => <span key={item.label}><i />{item.label}<b>{formatCount(item.count)}</b><em /></span>)}</div>;
 }
 
-function AuditActivityPanel() {
-  return <section className="panel audit-side-list"><h2>Recent Auditor Activity</h2>{["Audit log viewed|Seq 1040-1055|11:20", "Integrity verification|Full chain|09:00", "Tamper-evident export|Jun 20-Jun 27|08:45", "Filter search performed|Critical severity|Yesterday", "Audit event details viewed|Seq 1042|Yesterday"].map((item) => { const [title, text, time] = item.split("|"); return <article key={item}><Eye size={16} /><div><strong>{title}</strong><p>{text}</p></div><span>{time}<b>Success</b></span></article>; })}</section>;
+function AuditActivityPanel({ rows }: { rows: AuditEvent[] }) {
+  return <section className="panel audit-side-list"><h2>Recent Auditor Activity</h2>{rows.length === 0 ? <p className="muted">No recent audit activity in the database.</p> : rows.slice(0, 5).map((event) => <article key={event.id}><Eye size={16} /><div><strong>{event.eventType}</strong><p>Seq {event.sequence} | {event.category}</p></div><span>{event.timestamp.split(" ")[1] ?? ""}<b>{event.result}</b></span></article>)}</section>;
 }
 
-function AuditHealthPanel() {
-  return <section className="panel audit-health"><h2>System & Service Health <span>Read-only</span></h2>{["Audit Service|Operational", "Audit Database Connection|Operational", "Signature Verification|Operational", "Anchor Verification|Degraded", "Latest Anchor Creation|2026-06-27 00:00", "Last Successful Audit Write|11:14:22", "Pending Audit Writes|0", "Failed Audit Writes|0"].map((item) => { const [label, value] = item.split("|"); return <div key={label}><span>{label}</span><b className={value === "Degraded" ? "warning-text" : value === "Operational" ? "success-text" : ""}>{value}</b></div>; })}</section>;
+function AuditHealthPanel({ items }: { items: { label: string; value: string }[] }) {
+  return <section className="panel audit-health"><h2>System & Service Health <span>Read-only</span></h2>{items.map((item) => <div key={item.label}><span>{item.label}</span><b className={item.value.includes("No") ? "warning-text" : item.value === "Operational" ? "success-text" : ""}>{item.value}</b></div>)}</section>;
 }

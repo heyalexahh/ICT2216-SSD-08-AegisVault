@@ -158,9 +158,9 @@ public class AuditDbContext : DbContext
             entity.Property(log => log.ActorId).HasColumnName("actor_id");
             entity.Property(log => log.ActorRole).HasColumnName("actor_role").HasMaxLength(50);
             entity.Property(log => log.EventSummary).HasColumnName("event_description").HasMaxLength(500);
-            entity.Property(log => log.EventType).HasColumnName("event_type").HasColumnType("audit.event_type");
-            entity.Property(log => log.Severity).HasColumnName("severity").HasColumnType("audit.severity");
-            entity.Property(log => log.TargetType).HasColumnName("target_type").HasColumnType("audit.target_type");
+            entity.Property(log => log.EventType).HasColumnName("event_type").HasColumnType("audit.event_type").HasConversion<string>();
+            entity.Property(log => log.Severity).HasColumnName("severity").HasColumnType("audit.severity").HasConversion<string>();
+            entity.Property(log => log.TargetType).HasColumnName("target_type").HasColumnType("audit.target_type").HasConversion<string>();
             entity.Property(log => log.TargetId).HasColumnName("target_id");
             entity.Property(log => log.PayloadHash).HasColumnName("payload_hash").HasMaxLength(64).IsFixedLength();
             entity.Property(log => log.EntryHash).HasColumnName("current_hash").HasMaxLength(64).IsFixedLength();
@@ -204,8 +204,8 @@ public class AuditDbContext : DbContext
             entity.Property(export => export.FilterHash).HasColumnName("filter_hash").HasMaxLength(64).IsFixedLength();
             entity.Property(export => export.EntryCount).HasColumnName("entry_count");
             entity.Property(export => export.ExportFileHash).HasColumnName("export_file_hash").HasMaxLength(64).IsFixedLength();
-            entity.Property(export => export.ExportFormat).HasColumnName("export_format").HasColumnType("audit.export_format");
-            entity.Property(export => export.ExportStatus).HasColumnName("export_status").HasColumnType("audit.export_status");
+            entity.Property(export => export.ExportFormat).HasColumnName("export_format").HasColumnType("audit.export_format").HasConversion<string>();
+            entity.Property(export => export.ExportStatus).HasColumnName("export_status").HasColumnType("audit.export_status").HasConversion<string>();
             entity.Property(export => export.CreatedAt).HasColumnName("created_at");
             entity.Property(export => export.CompletedAt).HasColumnName("completed_at");
             entity.Property(export => export.ExpiresAt).HasColumnName("expires_at");
@@ -241,7 +241,7 @@ public class AuditDbContext : DbContext
             entity.Property(verification => verification.LastSequenceNo).HasColumnName("last_sequence_no");
             entity.Property(verification => verification.VerificationTime).HasColumnName("verification_time");
             entity.Property(verification => verification.VerifiedByAuditorId).HasColumnName("verified_by_auditor_id");
-            entity.Property(verification => verification.VerificationResult).HasColumnName("verification_result").HasColumnType("audit.verification_result");
+            entity.Property(verification => verification.VerificationResult).HasColumnName("verification_result").HasColumnType("audit.verification_result").HasConversion<string>();
             entity.Property(verification => verification.CheckedLogCount).HasColumnName("checked_log_count");
             entity.Property(verification => verification.FailedSequenceNo).HasColumnName("failed_sequence_no");
             entity.Property(verification => verification.ReportHash).HasColumnName("report_hash").HasMaxLength(64).IsFixedLength();

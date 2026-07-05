@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
-import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, EyeOff, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, ShieldAlert, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
 import { EmptyState, ErrorState, LoadingSkeleton, Toast } from "../../../components/common/Feedback";
+import { StaggeredCards } from "../../../components/common/Motion";
 import { PageSection } from "../../../components/common/SkeletonPrimitives";
 import { recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse, type WalletVerificationResult } from "../../../services/appServices";
 import { NotificationCategory, RiskLevel, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
@@ -14,7 +14,7 @@ export function UserDashboardPage() {
   const [data, setData] = useState<Awaited<ReturnType<typeof userDashboardService.getDashboard>> | null>(null);
   useEffect(() => { void userDashboardService.getDashboard().then(setData); }, []);
   if (!data) return <LoadingSkeleton rows={6} />;
-  const primaryWallet = data.wallets[0];
+  const primaryWallet = data.wallets[0] ?? { label: "No wallet profile", maskedAddress: "Add a wallet to start" };
   const pendingApprovals = data.transactions.filter((transaction) => transaction.approvalStatus === "Needs Approval" || transaction.approvalStatus === "Pending").length;
 
   return (
@@ -25,11 +25,11 @@ export function UserDashboardPage() {
           <h2>Dashboard</h2>
         </div>
 
-        <div className="user-metric-grid">
+        <StaggeredCards className="user-metric-grid">
           <DashboardMetricCard title="Transactions This Month" value={String(data.metrics.monthTransactions)} detail="4 from last month" tone="green" />
           <DashboardMetricCard title="Pending High-Risk Reviews" value={String(data.metrics.pendingHighRisk)} detail="Require re-auth" tone="pink" />
           <DashboardMetricCard title="Active Wallets" value={String(data.metrics.activeWallets)} detail="Across 4 networks" tone="blue" srLabel="Active Wallet Profiles" />
-        </div>
+        </StaggeredCards>
 
         <div className="user-chart-grid">
           <section className="panel user-activity-card" aria-labelledby="transaction-activity-title">
@@ -50,9 +50,9 @@ export function UserDashboardPage() {
                 ["May", 120],
                 ["Jun", 88],
                 ["Jul", 70],
-              ].map(([month, height]) => (
+              ].map(([month, height], index) => (
                 <div className="activity-month" key={month}>
-                  <span style={{ height: `${height}px` }} />
+                  <span style={{ height: `${height}px`, "--bar-index": index } as CSSProperties} />
                   <b>{month}</b>
                 </div>
               ))}
@@ -615,7 +615,7 @@ function RecipientModal({ state, onClose, onSaved }: { state: RecipientModalStat
   );
 }
 
-type SubmitStep = "details" | "review" | "result" | "submitted";
+type SubmitStep = "details" | "review" | "submitting" | "submitted";
 type RecipientMode = "custom" | "trusted";
 
 // Backend NetworkType enum only supports these two testnets — narrower than

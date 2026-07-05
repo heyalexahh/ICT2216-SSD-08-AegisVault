@@ -26,7 +26,6 @@ public class AppDbContext : DbContext
     public DbSet<RiskEvaluation> RiskEvaluations => Set<RiskEvaluation>();
     public DbSet<RiskEvaluationRuleResult> RiskEvaluationRuleResults => Set<RiskEvaluationRuleResult>();
     public DbSet<ReauthenticationChallenge> ReauthenticationChallenges => Set<ReauthenticationChallenge>();
-    public DbSet<TransactionRecord> TransactionRecords => Set<TransactionRecord>();
     public DbSet<TransactionApproval> TransactionApprovals => Set<TransactionApproval>();
     public DbSet<Notification> Notifications => Set<Notification>();
 

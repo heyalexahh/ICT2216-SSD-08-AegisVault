@@ -40,6 +40,8 @@ REVOKE ALL ON ALL TABLES IN SCHEMA audit FROM audit_reader;
 
 GRANT SELECT ON audit.audit_log TO audit_writer;
 GRANT SELECT ON audit.audit_anchor TO audit_writer;
+GRANT SELECT ON audit.audit_export TO audit_writer;
+GRANT SELECT ON audit.audit_verification TO audit_writer;
 GRANT INSERT ON audit.audit_log TO audit_writer;
 GRANT INSERT ON audit.audit_anchor TO audit_writer;
 GRANT INSERT ON audit.audit_export TO audit_writer;

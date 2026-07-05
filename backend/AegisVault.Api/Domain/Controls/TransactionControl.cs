@@ -1,5 +1,6 @@
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Services.App;
 
 namespace AegisVault.Api.Domain.Controls;
 
@@ -35,9 +36,10 @@ public class TransactionControl
             Amount = request.Amount,
             NetworkType = request.NetworkType,
             TransactionHash = request.TransactionHash,
+            RecipientAddress = request.RecipientAddress,
             TransactionTimestamp = request.TransactionTimestamp,
             SourceType = TransactionSourceType.MANUAL,
-            TransactionStatus = TransactionStatus.PENDING,
+            TransactionStatus = TransactionStatus.SUBMITTED,
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -49,25 +51,24 @@ public class TransactionControl
 
         record.TransactionStatus = evaluation.RiskLevel switch
         {
-            RiskLevel.LOW => TransactionStatus.LOW_RISK,
-            RiskLevel.MEDIUM => TransactionStatus.MEDIUM_RISK,
-            _ => TransactionStatus.HIGH_RISK
+            RiskLevel.HIGH or RiskLevel.CRITICAL => TransactionStatus.PENDING_APPROVAL,
+            _ => TransactionStatus.SUBMITTED
         };
         await transactionMapper.UpdateTransactionStatusAsync(record.TransactionId, record.TransactionStatus, cancellationToken);
 
         Guid? pendingChallengeId = null;
-        if (record.TransactionStatus == TransactionStatus.HIGH_RISK)
+        if (record.TransactionStatus == TransactionStatus.PENDING_APPROVAL)
         {
             // FR-4.4
             var challenge = await reauthenticationControl.CreateChallengeAsync(
-                userId, record.TransactionId, ReauthenticationPurpose.HIGH_RISK_TRANSACTION_APPROVAL, cancellationToken);
+                userId, record.TransactionId, ReauthPurpose.HIGH_RISK_TRANSACTION_APPROVAL, cancellationToken);
             pendingChallengeId = challenge.ReauthChallengeId;
         }
 
         // FR-5.2
         await notification.SendInAppNotificationAsync(
             userId,
-            record.TransactionStatus == TransactionStatus.HIGH_RISK
+            record.TransactionStatus == TransactionStatus.PENDING_APPROVAL
                 ? NotificationEventType.HIGH_RISK_TRANSACTION
                 : NotificationEventType.TRANSACTION_SUBMITTED,
             "Transaction submitted",

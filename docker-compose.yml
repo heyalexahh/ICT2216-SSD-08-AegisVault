@@ -30,7 +30,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "5000"
       ConnectionStrings__AppDb: "Host=db-app;Port=5432;Database=aegisvault;Username=aegis;Password=${APP_DB_PASSWORD:-devpassword}"
-      ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit;Password=${AUDIT_DB_PASSWORD:-devauditpassword}"
+      ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_writer;Password=${AUDIT_WRITER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditwriterpassword}}"
+      ConnectionStrings__AuditReaderDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_reader;Password=${AUDIT_READER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditreaderpassword}}"
       ETHERSCAN_API_KEY: ${ETHERSCAN_API_KEY:-}
       Email__Host: "${SMTP_HOST:-}"
       Email__Port: "${SMTP_PORT:-587}"
@@ -57,7 +58,8 @@ services:
       POSTGRES_DB: aegisvault
     volumes:
       - app_db_data:/var/lib/postgresql
-      - ./database/users_schema.sql:/docker-entrypoint-initdb.d/users_schema.sql:ro
+      - ./database/users_schema.sql:/docker-entrypoint-initdb.d/01_users_schema.sql:ro
+      - ./database/users_seed.sql:/docker-entrypoint-initdb.d/02_users_seed.sql:ro
     networks:
       aegis:
         ipv4_address: 10.88.10.4
@@ -72,13 +74,14 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: audit_owner
-      POSTGRES_PASSWORD: ${AUDIT_OWNER_PASSWORD:-devauditownerpassword}
+      POSTGRES_PASSWORD: ${AUDIT_OWNER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditownerpassword}}
       POSTGRES_DB: aegisvault_audit
-      AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:-devauditwriterpassword}
-      AUDIT_READER_PASSWORD: ${AUDIT_READER_PASSWORD:-devauditreaderpassword}
+      AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditwriterpassword}}
+      AUDIT_READER_PASSWORD: ${AUDIT_READER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditreaderpassword}}
     volumes:
       - audit_db_data:/var/lib/postgresql
-      - ./database/audit_schema.sql:/docker-entrypoint-initdb.d/audit_schema.sql:ro
+      - ./database/audit_schema.sql:/docker-entrypoint-initdb.d/01_audit_schema.sql:ro
+      - ./database/audit_seed.sql:/docker-entrypoint-initdb.d/02_audit_seed.sql:ro
       - ./database/audit_roles.sh:/docker-entrypoint-initdb.d/zz_audit_roles.sh:ro
     networks:
       aegis:
