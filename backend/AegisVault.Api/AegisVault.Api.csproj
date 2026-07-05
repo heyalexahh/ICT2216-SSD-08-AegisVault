@@ -7,7 +7,19 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Npgsql" Version="9.0.*" />
+    <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
+    <!-- NU1902 (GHSA-9j88-vvj5-vhgr / GHSA-g7hc-96xr-gvvx) is a RegEx-DoS advisory in the
+         MailKit / MimeKit *parser* path. We only construct and send messages via SmtpClient,
+         never parse untrusted email content, so the advisory does not apply. Suppress the
+         package-level warning until upstream releases a patched line. -->
+    <PackageReference Include="MailKit" Version="4.13.*" NoWarn="NU1902" />
+    <PackageReference Include="MimeKit" Version="4.13.*" NoWarn="NU1902" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.*" />
+    <PackageReference Include="Npgsql" Version="10.0.*" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.*" />
+    <PackageReference Include="Nethereum.Signer" Version="4.*" />
+    <PackageReference Include="Otp.NET" Version="1.4.1" />
   </ItemGroup>
 
 </Project>

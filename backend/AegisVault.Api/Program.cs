@@ -1,9 +1,197 @@
+using AegisVault.Api.Data.UnitOfWork;
+using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Data.Mappers.App;
+using AegisVault.Api.Domain.Controls;
+using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Services.App;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
+var appDbDataSourceBuilder = new NpgsqlDataSourceBuilder(builder.Configuration.GetConnectionString("AppDb"));
+appDbDataSourceBuilder.MapEnum<UserRole>("users.user_role");
+appDbDataSourceBuilder.MapEnum<AccountStatus>("users.account_status");
+appDbDataSourceBuilder.MapEnum<ClientType>("users.client_type");
+appDbDataSourceBuilder.MapEnum<RecoveryCodeType>("users.recovery_code_type");
+appDbDataSourceBuilder.MapEnum<ReauthPurpose>("users.reauth_purpose");
+appDbDataSourceBuilder.MapEnum<SeverityLevel>("users.severity_level");
+appDbDataSourceBuilder.MapEnum<ChallengeStatus>("users.challenge_status");
+appDbDataSourceBuilder.MapEnum<NotificationEventType>("users.notification_event_type");
+appDbDataSourceBuilder.MapEnum<NotificationChannel>("users.notification_channel");
+appDbDataSourceBuilder.MapEnum<DeliveryStatus>("users.delivery_status");
+appDbDataSourceBuilder.MapEnum<ScopeType>("users.scope_type");
+appDbDataSourceBuilder.MapEnum<ActionType>("users.action_type");
+appDbDataSourceBuilder.MapEnum<RiskParameterDataType>("users.risk_parameter_data_type");
+appDbDataSourceBuilder.MapEnum<NetworkType>("users.network_type");
+appDbDataSourceBuilder.MapEnum<RecipientStatus>("users.recipient_status");
+appDbDataSourceBuilder.MapEnum<WalletOwnershipStatus>("users.wallet_ownership_status");
+appDbDataSourceBuilder.MapEnum<ImportStatus>("users.import_status");
+appDbDataSourceBuilder.MapEnum<TransactionSourceType>("users.transaction_source_type");
+appDbDataSourceBuilder.MapEnum<TransactionStatus>("users.transaction_status");
+appDbDataSourceBuilder.MapEnum<RiskLevel>("users.risk_level");
+appDbDataSourceBuilder.MapEnum<ApprovalStatus>("users.approval_status");
+var appDbDataSource = appDbDataSourceBuilder.Build();
+
+builder.Services.AddDbContext<AuditDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("AuditDb")));
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(appDbDataSource, npgsqlOptions =>
+    {
+        npgsqlOptions.MapEnum<UserRole>("users.user_role");
+        npgsqlOptions.MapEnum<AccountStatus>("users.account_status");
+        npgsqlOptions.MapEnum<ClientType>("users.client_type");
+        npgsqlOptions.MapEnum<RecoveryCodeType>("users.recovery_code_type");
+        npgsqlOptions.MapEnum<ReauthPurpose>("users.reauth_purpose");
+        npgsqlOptions.MapEnum<SeverityLevel>("users.severity_level");
+        npgsqlOptions.MapEnum<ChallengeStatus>("users.challenge_status");
+        npgsqlOptions.MapEnum<NotificationEventType>("users.notification_event_type");
+        npgsqlOptions.MapEnum<NotificationChannel>("users.notification_channel");
+        npgsqlOptions.MapEnum<DeliveryStatus>("users.delivery_status");
+        npgsqlOptions.MapEnum<ScopeType>("users.scope_type");
+        npgsqlOptions.MapEnum<ActionType>("users.action_type");
+        npgsqlOptions.MapEnum<RiskParameterDataType>("users.risk_parameter_data_type");
+        npgsqlOptions.MapEnum<NetworkType>("users.network_type");
+        npgsqlOptions.MapEnum<RecipientStatus>("users.recipient_status");
+        npgsqlOptions.MapEnum<WalletOwnershipStatus>("users.wallet_ownership_status");
+        npgsqlOptions.MapEnum<ImportStatus>("users.import_status");
+        npgsqlOptions.MapEnum<TransactionSourceType>("users.transaction_source_type");
+        npgsqlOptions.MapEnum<TransactionStatus>("users.transaction_status");
+        npgsqlOptions.MapEnum<RiskLevel>("users.risk_level");
+        npgsqlOptions.MapEnum<ApprovalStatus>("users.approval_status");
+    }));
+
+// Data Protection is required by AuthenticationControl to encrypt TOTP secrets.
+// Keys must survive container rebuilds — otherwise old TOTP secrets become undecryptable.
+// The path is mounted from a named docker volume; SetApplicationName pins the key ring so
+// two apps sharing the folder don't collide.
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo("/var/aegis/dp-keys"))
+    .SetApplicationName("AegisVault");
+
+// Risk-parameter services (existing).
+builder.Services.AddScoped<UserRiskThresholdsControl>();
+builder.Services.AddScoped<ISystemRiskParametersMapper, SystemRiskParametersMapper>();
+builder.Services.AddScoped<IUserRiskThresholdMapper, UserRiskThresholdMapper>();
+
+// Function 3 - Wallet & Trusted Recipient management (UC-04, UC-05).
+builder.Services.AddScoped<IWalletProfileMapper, WalletProfileMapper>();
+builder.Services.AddScoped<ITrustedRecipientMapper, TrustedRecipientMapper>();
+builder.Services.AddScoped<IWalletVerificationMapper, WalletVerificationMapper>();
+builder.Services.AddScoped<IBlockExplorerImportMapper, BlockExplorerImportMapper>();
+builder.Services.AddScoped<WalletControl>();
+builder.Services.AddScoped<WalletVerificationControl>();
+builder.Services.AddScoped<TrustedRecipientsControl>();
+builder.Services.AddScoped<BlockExplorerImportControl>();
+builder.Services.AddHttpClient();
+// Auth Controls.
+builder.Services.AddScoped<AuthenticationControl>();
+builder.Services.AddScoped<AccountRecoveryControl>();
+builder.Services.AddScoped<UserAccountControl>();
+builder.Services.AddScoped<UserSessionControl>();
+builder.Services.AddScoped<ReauthenticationControl>();
+
+// Admin account management (FR-6.1 / FR-6.2).
+builder.Services.AddScoped<AdminUserManagementControl>();
+
+// Auth Mappers.
+builder.Services.AddScoped<IUserAccountMapper, UserAccountMapper>();
+builder.Services.AddScoped<IUserCredentialMapper, UserCredentialMapper>();
+builder.Services.AddScoped<ISessionMapper, SessionMapper>();
+builder.Services.AddScoped<IAccountRecoveryMapper, AccountRecoveryMapper>();
+builder.Services.AddScoped<IReauthenticationChallengesMapper, ReauthenticationChallengesMapper>();
+builder.Services.AddScoped<IRateLimitCountersMapper, RateLimitCountersMapper>();
+
+// JWT bearer scheme, but reading the token from an httpOnly cookie instead of the Authorization header.
+// A DB session-row lookup on jti in OnTokenValidated is what makes logout actually invalidate the token.
+var jwtCfg = builder.Configuration.GetSection("Jwt");
+var jwtSigningKey = jwtCfg["SigningKey"]
+    ?? throw new InvalidOperationException("Jwt:SigningKey is not configured.");
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtCfg["Issuer"],
+            ValidAudience = jwtCfg["Audience"],
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey)),
+            NameClaimType = ClaimTypes.NameIdentifier,
+            RoleClaimType = ClaimTypes.Role,
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = ctx =>
+            {
+                if (ctx.Request.Cookies.TryGetValue("aegis_session", out var token) && !string.IsNullOrEmpty(token))
+                {
+                    ctx.Token = token;
+                }
+                return Task.CompletedTask;
+            },
+            OnTokenValidated = async ctx =>
+            {
+                // Pending-auth JWTs are strictly for the /verify-totp handshake — reject them
+                // anywhere the middleware runs to prevent bypass of the TOTP step.
+                var stage = ctx.Principal?.FindFirst("stage")?.Value;
+                if (stage == "pending")
+                {
+                    ctx.Fail("Pending-auth tokens cannot authorize protected routes.");
+                    return;
+                }
+                var jti = ctx.Principal?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
+                if (string.IsNullOrEmpty(jti))
+                {
+                    ctx.Fail("Missing jti claim.");
+                    return;
+                }
+                var mapper = ctx.HttpContext.RequestServices.GetRequiredService<ISessionMapper>();
+                var session = await mapper.FindByJwtIdAsync(jti);
+                if (session is null || session.RevokedAt is not null || session.ExpiresAt < DateTimeOffset.UtcNow)
+                {
+                    ctx.Fail("Session revoked or expired.");
+                }
+            }
+        };
+    });
+builder.Services.AddAuthorization();
+
+// CORS for the SPA dev origin (and any prod origins passed via env).
+var allowedOrigins = (builder.Configuration["Cors:AllowedOrigins"] ?? "")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+builder.Services.AddCors(o => o.AddPolicy("spa", p => p
+    .WithOrigins(allowedOrigins)
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .AllowCredentials()));
+
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
+
 var app = builder.Build();
 
-// Open a connection and run SELECT 1 — proves the DB is reachable.
+app.UseCors("spa");
+app.UseAuthentication();
+app.UseAuthorization();
+
+// Open a connection and run SELECT 1  Eproves the DB is reachable.
 async Task<bool> CanConnect(string? connStr)
 {
     if (string.IsNullOrWhiteSpace(connStr)) return false;
@@ -31,5 +219,7 @@ app.MapGet("/api/health", async (IConfiguration cfg) =>
         auditDb = auditOk
     });
 });
+
+app.MapControllers();
 
 app.Run();
