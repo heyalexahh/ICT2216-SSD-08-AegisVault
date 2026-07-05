@@ -237,9 +237,79 @@ export const recipientService = {
   },
 };
 
+// Real backend shape from TransactionController (POST/GET /api/transactions,
+// GET /api/transactions/{id}). Two known gaps vs. the UI's TransactionRecord shape:
+//   - no recipient-address field on the backend entity yet, so `recipient` can't be
+//     populated from real data (mapped to "—" below)
+//   - riskLevel/riskScore only come back non-null on the response from the initial
+//     submit call; GET endpoints always return them as null, so `risk` below is
+//     derived from transactionStatus instead, which the backend does keep current
+interface TransactionApi {
+  transactionId: string;
+  walletProfileId: string;
+  amount: number;
+  networkType: string;
+  transactionHash: string | null;
+  transactionTimestamp: string | null;
+  transactionStatus: "PENDING" | "LOW_RISK" | "MEDIUM_RISK" | "HIGH_RISK" | "APPROVED" | "REJECTED";
+  riskLevel: string | null;
+  riskScore: number | null;
+  pendingReauthChallengeId: string | null;
+}
+
+export interface SubmitTransactionInput {
+  walletProfileId: string;
+  amount: number;
+  networkType: string;
+  transactionHash: string;
+  transactionTimestamp: string; // ISO 8601
+}
+
+function riskFromStatus(status: TransactionApi["transactionStatus"]): RiskLevel {
+  if (status === "HIGH_RISK") return RiskLevel.High;
+  if (status === "MEDIUM_RISK") return RiskLevel.Medium;
+  return RiskLevel.Low;
+}
+
+function approvalStatusFromStatus(status: TransactionApi["transactionStatus"]): TransactionRecord["approvalStatus"] {
+  if (status === "APPROVED") return "Successful";
+  if (status === "HIGH_RISK") return "Needs Approval";
+  if (status === "REJECTED") return "Cancelled";
+  return "Pending"; // PENDING, LOW_RISK, MEDIUM_RISK
+}
+
+function toTransactionRecord(tx: TransactionApi): TransactionRecord {
+  return {
+    id: tx.transactionId,
+    date: tx.transactionTimestamp ? formatDate(tx.transactionTimestamp) : "—",
+    wallet: tx.walletProfileId, // TODO: resolve to a wallet label via walletService.getWallets() once cross-referenced lookups are wired
+    recipient: "—", // backend TransactionRecord has no recipient-address field yet
+    amount: tx.amount.toLocaleString(),
+    network: networkLabel(tx.networkType),
+    risk: riskFromStatus(tx.transactionStatus),
+    approvalStatus: approvalStatusFromStatus(tx.transactionStatus),
+    source: "Manual", // backend doesn't expose sourceType (MANUAL/IMPORTED) in this DTO yet
+    hash: tx.transactionHash ?? "—",
+  };
+}
+
 export const transactionService = {
-  getTransactions: (): Promise<TransactionRecord[]> => delay(transactions),
-  getTransaction: (transactionId: string): Promise<TransactionRecord> => delay(transactions.find((tx) => tx.id === transactionId) ?? transactions[0]),
+  getTransactions(): Promise<TransactionRecord[]> {
+    if (isTestEnv) return delay(transactions);
+    return apiRequest<TransactionApi[]>("/api/transactions").then((rows) => rows.map(toTransactionRecord));
+  },
+  getTransaction(transactionId: string): Promise<TransactionRecord> {
+    if (isTestEnv) return delay(transactions.find((tx) => tx.id === transactionId) ?? transactions[0]);
+    return apiRequest<TransactionApi>(`/api/transactions/${transactionId}`).then(toTransactionRecord);
+  },
+  submitTransaction(input: SubmitTransactionInput): Promise<TransactionRecord> {
+    return apiRequest<TransactionApi, SubmitTransactionInput>("/api/transactions", {
+      method: "POST",
+      body: input,
+    }).then(toTransactionRecord);
+  },
+  // NOTE: left in place since risk-evaluation UI is intentionally out of scope
+  // for this pass (see SubmitTransactionPage) — nothing currently calls this.
   evaluate: () => delay({ risk: RiskLevel.High, score: 86, rules: ["Untrusted recipient", "Amount exceeds high-risk threshold"], explanation: "This record needs explicit re-authentication before approval." }),
 };
 
