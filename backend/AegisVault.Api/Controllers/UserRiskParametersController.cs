@@ -1,33 +1,43 @@
 namespace AegisVault.Api.Controllers;
 
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using AegisVault.Api.Domain.Controls;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
+// FSR-5.4: every endpoint requires authentication; server-side, never client-trusted
 [ApiController]
+[Authorize]
 public class UserRiskParametersController : ControllerBase
 {
-    private readonly UserRiskThresholdsControl control;
+    private readonly SystemRiskParametersControl systemRiskParametersControl;
+    private readonly UserRiskThresholdsControl userRiskThresholdsControl;
 
-    public UserRiskParametersController(UserRiskThresholdsControl control)
+    public UserRiskParametersController(
+        SystemRiskParametersControl systemRiskParametersControl,
+        UserRiskThresholdsControl userRiskThresholdsControl)
     {
-        this.control = control;
+        this.systemRiskParametersControl = systemRiskParametersControl;
+        this.userRiskThresholdsControl = userRiskThresholdsControl;
     }
 
     [HttpGet("/api/risk/system-parameters")]
     public async Task<ActionResult<IReadOnlyList<RiskParameterResponse>>> GetSystemParameters(CancellationToken cancellationToken)
     {
-        return Ok(await control.GetSystemParametersAsync(cancellationToken));
+        return Ok(await systemRiskParametersControl.GetSystemParametersAsync(cancellationToken));
     }
 
+    // FR-6.3/6.4: admin-only, and the acting admin comes from the session token, not the client (FSR-6.5)
+    [Authorize(Roles = "ADMINISTRATOR")]
     [HttpPut("/api/risk/system-parameters")]
     public async Task<ActionResult<IReadOnlyList<RiskParameterResponse>>> UpdateSystemParameters(
-        [FromQuery] Guid adminUserId,
         [FromBody] IReadOnlyList<UpdateSystemRiskParameterRequest> request,
         CancellationToken cancellationToken)
     {
         try
         {
-            return Ok(await control.UpdateSystemParametersAsync(adminUserId, request, cancellationToken));
+            return Ok(await systemRiskParametersControl.UpdateSystemParametersAsync(GetAdminId(), request, cancellationToken));
         }
         catch (InvalidOperationException ex)
         {
@@ -39,14 +49,16 @@ public class UserRiskParametersController : ControllerBase
         }
     }
 
+    // SFR-4.7 / FSR-5.4: a user can only read their own thresholds (route id must match the token)
     [HttpGet("/api/users/{userId:guid}/risk-thresholds")]
     public async Task<ActionResult<UserRiskThresholdResponse>> GetUserThresholds(
         Guid userId,
         CancellationToken cancellationToken)
     {
+        if (userId != GetUserId()) return Forbid();
         try
         {
-            return Ok(await control.GetUserThresholdsAsync(userId, cancellationToken));
+            return Ok(await userRiskThresholdsControl.GetUserThresholdsAsync(userId, cancellationToken));
         }
         catch (KeyNotFoundException ex)
         {
@@ -54,15 +66,17 @@ public class UserRiskParametersController : ControllerBase
         }
     }
 
+    // SFR-4.7 / FSR-5.4: a user can only change their own thresholds
     [HttpPut("/api/users/{userId:guid}/risk-thresholds")]
     public async Task<ActionResult<UserRiskThresholdResponse>> UpdateUserThresholds(
         Guid userId,
         [FromBody] IReadOnlyList<UpdateUserRiskThresholdRequest> request,
         CancellationToken cancellationToken)
     {
+        if (userId != GetUserId()) return Forbid();
         try
         {
-            return Ok(await control.UpdateUserThresholdsAsync(userId, request, cancellationToken));
+            return Ok(await userRiskThresholdsControl.UpdateUserThresholdsAsync(userId, request, cancellationToken));
         }
         catch (KeyNotFoundException ex)
         {
@@ -74,4 +88,13 @@ public class UserRiskParametersController : ControllerBase
         }
     }
 
+    // same claim lookup as the other controllers
+    private Guid GetAdminId() => GetUserId();
+
+    private Guid GetUserId()
+    {
+        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        return Guid.TryParse(claim, out var id) ? id : Guid.Empty;
+    }
 }

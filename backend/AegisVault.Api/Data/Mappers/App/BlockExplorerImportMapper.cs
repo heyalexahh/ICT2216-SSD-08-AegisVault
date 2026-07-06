@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class BlockExplorerImportMapper : IBlockExplorerImportMapper
+public class BlockExplorerImportMapper : iBlockExplorerImportMapper
 {
     private readonly AppDbContext db;
 

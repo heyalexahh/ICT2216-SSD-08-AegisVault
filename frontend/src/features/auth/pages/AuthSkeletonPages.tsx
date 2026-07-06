@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate, Navigate } from "react-router-dom";
+import { useMemo, useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate, useSearchParams, Navigate } from "react-router-dom";
 import { Check, Download, Eye, EyeOff, ShieldAlert } from "lucide-react";
 import { OtpInput } from "../../../components/auth/OtpInput";
 import { RegistrationProgress } from "../../../components/auth/RegistrationProgress";
 import { AuthLayout } from "../../../layouts/AuthLayout";
+import { ApiError } from "../../../services/apiClient";
 import { authService, passwordRules } from "../../../services/authService";
+import { useAuth } from "../../../state/useAuth";
+import { Role } from "../../../types/domain";
 
 export function RegisterAccountPage() {
   const navigate = useNavigate();
@@ -19,25 +22,35 @@ export function RegisterAccountPage() {
   const [serverError, setServerError] = useState<string | null>(null);
 
   const ruleResults = useMemo(() => passwordRules.map((rule) => ({ ...rule, passed: rule.test(password) })), [password]);
+
+  // don't derive these from `submitted` or the first submit click reads stale state
+  const displayNameInvalid = !displayName.trim();
+  const emailInvalid = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const passwordInvalid = !ruleResults.every((rule) => rule.passed);
+  const confirmInvalid = password !== confirmPassword;
+  const termsInvalid = !acceptedTerms;
+  const isInvalid = displayNameInvalid || emailInvalid || passwordInvalid || confirmInvalid || termsInvalid;
+
   const errors = {
-    displayName: submitted && !displayName.trim() ? "Enter your display name." : "",
-    email: submitted && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? "Enter a valid email address." : "",
-    password: submitted && !ruleResults.every((rule) => rule.passed) ? "Use a password that meets every requirement." : "",
-    confirmPassword: submitted && password !== confirmPassword ? "Passwords must match." : "",
-    terms: submitted && !acceptedTerms ? "Acknowledge the security terms to continue." : "",
+    displayName: submitted && displayNameInvalid ? "Enter your display name." : "",
+    email: submitted && emailInvalid ? "Enter a valid email address." : "",
+    password: submitted && passwordInvalid ? "Use a password that meets every requirement." : "",
+    confirmPassword: submitted && confirmInvalid ? "Passwords must match." : "",
+    terms: submitted && termsInvalid ? "Acknowledge the security terms to continue." : "",
   };
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
     setServerError(null);
-    if (Object.values(errors).some(Boolean) || !displayName.trim() || !acceptedTerms || password !== confirmPassword) return;
+    if (isInvalid) return;
     setSubmitting(true);
     try {
       await authService.beginRegistration({ displayName, email, password });
       navigate("/register/2fa");
-    } catch {
-      setServerError("Unable to create the account right now. Try again in a moment.");
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Unable to create the account right now. Try again in a moment.";
+      setServerError(message);
     } finally {
       setSubmitting(false);
     }
@@ -91,23 +104,11 @@ export function RegisterAccountPage() {
 
 export function BackupCodesPageComplete() {
   const navigate = useNavigate();
-  const [codes, setCodes] = useState<string[]>([]);
+  const location = useLocation();
+  // codes come via router state so a refresh loses them, they can't be re-fetched (SFR-1.9)
+  const codes = ((location.state as { backupCodes?: string[] } | null)?.backupCodes) ?? [];
   const [confirmed, setConfirmed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    void authService.getRegistrationBackupCodes().then((next) => {
-      if (mounted) setCodes(next);
-    }).catch(() => {
-      if (mounted) setError("Complete two-factor setup before viewing backup codes.");
-    });
-    return () => {
-      mounted = false;
-      authService.clearRegistrationBackupCodes();
-    };
-  }, []);
 
   async function copyAll() {
     await navigator.clipboard?.writeText(codes.join("\n"));
@@ -124,9 +125,8 @@ export function BackupCodesPageComplete() {
     URL.revokeObjectURL(url);
   }
 
-  async function continueToComplete() {
+  function continueToComplete() {
     if (!confirmed) return;
-    await authService.completeRegistration();
     navigate("/register/complete");
   }
 
@@ -138,9 +138,8 @@ export function BackupCodesPageComplete() {
       <h1>Save your backup codes</h1>
       <p className="muted">These one-time codes will not be displayed again. Store them somewhere safe before continuing.</p>
       <p className="submit-notice warning"><ShieldAlert size={16} /> Each code can be used once if your authenticator is unavailable.</p>
-      {error && <p className="alert" role="alert">{error}</p>}
-      {!error && hasCodes && <div className="code-grid">{codes.map((code) => <code key={code}>{code}</code>)}</div>}
-      {!error && !hasCodes && <p className="status-note">Backup code issuance is not enabled yet. Continue with your authenticator app for now.</p>}
+      {hasCodes && <div className="code-grid">{codes.map((code) => <code key={code}>{code}</code>)}</div>}
+      {!hasCodes && <p className="alert" role="alert">Your backup codes are no longer available on this page. If you missed them, sign in and regenerate them from your account security settings.</p>}
       {hasCodes && (
         <div className="risk-actions">
           <button className="secondary-button inline-button" type="button" onClick={() => void copyAll()}>Copy All</button>
@@ -149,7 +148,7 @@ export function BackupCodesPageComplete() {
       )}
       {copied && <p className="status-note" role="status">Backup codes copied.</p>}
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I have stored these codes safely</label>
-      <button className="primary-button" type="button" disabled={!confirmed} onClick={() => void continueToComplete()}>Continue</button>
+      <button className="primary-button" type="button" disabled={!confirmed} onClick={continueToComplete}>Continue</button>
     </AuthLayout>
   );
 }
@@ -171,8 +170,10 @@ export function RecoveryRequestPage() {
     try {
       await authService.requestPasswordReset(email);
       navigate("/recover/verify", { state: { email } });
-    } catch {
-      setError("Unable to submit the request. Try again in a moment.");
+    } catch (err) {
+      // show the backend message, mainly the NFSR-6.1 429 rate-limit one
+      const message = err instanceof ApiError ? err.message : "Unable to submit the request. Try again in a moment.";
+      setError(message);
     } finally {
       setSubmitting(false);
     }
@@ -197,7 +198,11 @@ export function RecoveryRequestPage() {
 export function RecoveryVerifyPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const email = (location.state as { email?: string } | null)?.email ?? "";
+  const [searchParams] = useSearchParams();
+  // email comes via router state or ?email= from the reset email link, the code is never in the URL, user types it
+  const email = (location.state as { email?: string } | null)?.email
+    ?? searchParams.get("email")
+    ?? "";
   const [code, setCode] = useState(["", "", "", "", "", ""]);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setSubmitting] = useState(false);
@@ -241,7 +246,7 @@ export function RecoveryVerifyPage() {
   return (
     <AuthLayout title="Account Recovery" backTo="/recover">
       <h1>Verify email OTP</h1>
-      <p className="muted">Enter the six-digit recovery code sent to {email}. Codes expire in 15 minutes.</p>
+      <p className="muted">Enter the six-digit recovery code sent to {email}. Codes expire in 5 minutes.</p>
       <form className="stack-form" onSubmit={handleSubmit} noValidate>
         <label className="field">Email recovery code
           <OtpInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={isSubmitting} />
@@ -256,12 +261,96 @@ export function RecoveryVerifyPage() {
   );
 }
 
+// verify-reset-code takes a backup code too, so this reuses /recover/reset-password with the backup code as "code"
 export function BackupCodeRecoveryPage() {
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (!code.trim()) {
+      setError("Enter your backup code.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      await authService.verifyResetCode(email, code.trim().toUpperCase());
+      navigate("/recover/reset-password", { state: { email, code: code.trim().toUpperCase() } });
+    } catch {
+      setError("Invalid or already-used backup code.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
-    <AuthLayout title="Account Recovery" backTo="/login/2fa">
+    <AuthLayout title="Account Recovery" backTo="/recover">
       <h1>Use backup code</h1>
-      <p className="muted">Backup code recovery isn&apos;t available yet — use the email code flow.</p>
-      <Link className="primary-button" to="/recover">Send an email code instead</Link>
+      <p className="muted">Enter your email and a backup code you saved during 2FA setup. Each code works once.</p>
+      <form className="stack-form" onSubmit={handleSubmit} noValidate>
+        <label className="field">Email address
+          <input className="text-input" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label className="field">Backup code
+          <input className="text-input" autoComplete="one-time-code" placeholder="XXXXXXXXXX" value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} />
+        </label>
+        {error && <p className="alert" role="alert">{error}</p>}
+        <button className="primary-button" type="submit" disabled={isSubmitting}>{isSubmitting ? "Verifying..." : "Verify Backup Code"}</button>
+        <Link to="/recover">Send an email code instead</Link>
+      </form>
+    </AuthLayout>
+  );
+}
+
+// lost-authenticator login. verify-totp accepts a backup code too, it tells them apart by shape (6-digit vs 10-char)
+export function LoginBackupCodePage() {
+  const { completeTotpLogin } = useAuth();
+  const navigate = useNavigate();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!code.trim()) {
+      setError("Enter your backup code.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      const { user } = await completeTotpLogin(code.trim().toUpperCase());
+      const destination = user.role === Role.Administrator ? "/admin/dashboard"
+        : user.role === Role.Auditor ? "/audit/overview"
+        : "/app/dashboard";
+      navigate(destination, { replace: true });
+    } catch {
+      setError("Invalid or already-used backup code.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <AuthLayout title="Sign In" backTo="/login/2fa">
+      <h1>Use backup code</h1>
+      <p className="muted">Enter a backup code you saved when you set up two-factor authentication. Each code works once.</p>
+      <form className="stack-form" onSubmit={handleSubmit} noValidate>
+        <label className="field">Backup code
+          <input className="text-input" autoComplete="one-time-code" placeholder="XXXXXXXXXX" value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} />
+        </label>
+        {error && <p className="alert" role="alert">{error}</p>}
+        <button className="primary-button" type="submit" disabled={isSubmitting}>{isSubmitting ? "Verifying..." : "Verify Backup Code"}</button>
+        <Link to="/login/2fa">Use authenticator app instead</Link>
+      </form>
     </AuthLayout>
   );
 }
@@ -292,8 +381,10 @@ export function ResetPasswordPage() {
     try {
       await authService.resetPassword(email, code, password);
       navigate("/recover/complete", { replace: true });
-    } catch {
-      setServerError("Unable to reset your password. The code may have expired — request a new one.");
+    } catch (err) {
+      // show the backend's message if there is one instead of always blaming the code
+      const message = err instanceof ApiError ? err.message : "Unable to reset your password. The code may have expired — request a new one.";
+      setServerError(message);
     } finally {
       setSubmitting(false);
     }

@@ -1,5 +1,5 @@
 namespace AegisVault.Api.Data.Interfaces.App;
 
-public interface IRiskEvaluationRuleResultsMapper
+public interface iRiskEvaluationRuleResultsMapper
 {
 }

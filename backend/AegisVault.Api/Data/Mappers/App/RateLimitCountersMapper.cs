@@ -4,7 +4,7 @@ using AegisVault.Api.Domain.Entities.App;
 using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
-public class RateLimitCountersMapper : IRateLimitCountersMapper
+public class RateLimitCountersMapper : iRateLimitCountersMapper
 {
     private readonly AppDbContext _context;
 
@@ -31,8 +31,7 @@ public class RateLimitCountersMapper : IRateLimitCountersMapper
         }
         else
         {
-            // existing is already tracked; copy the incoming values onto it rather than
-            // attaching a second instance with the same PK (which throws).
+            // existing is already tracked, attaching a second instance with the same PK throws
             _context.Entry(existing).CurrentValues.SetValues(counters);
         }
         await _context.SaveChangesAsync();

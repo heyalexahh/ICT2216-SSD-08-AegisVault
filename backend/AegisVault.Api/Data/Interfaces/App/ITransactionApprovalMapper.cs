@@ -1,5 +1,8 @@
 namespace AegisVault.Api.Data.Interfaces.App;
 
-public interface ITransactionApprovalMapper
+using AegisVault.Api.Domain.Entities.App;
+
+public interface iTransactionApprovalMapper
 {
+    Task InsertApprovalAsync(TransactionApproval approval, CancellationToken cancellationToken);
 }
