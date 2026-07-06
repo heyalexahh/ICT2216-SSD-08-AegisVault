@@ -9,10 +9,17 @@ public class WalletControl
 {
     private static readonly Regex AddressPattern = new("^0x[0-9a-fA-F]{40}$", RegexOptions.Compiled);
 
+<<<<<<< HEAD
     private readonly iWalletProfileMapper walletProfileMapper;
     private readonly AuditLogControl? auditLogControl;
 
     public WalletControl(iWalletProfileMapper walletProfileMapper, AuditLogControl? auditLogControl = null)
+=======
+    private readonly IWalletProfileMapper walletProfileMapper;
+    private readonly AuditLogControl? auditLogControl;
+
+    public WalletControl(IWalletProfileMapper walletProfileMapper, AuditLogControl? auditLogControl = null)
+>>>>>>> origin/dev
     {
         this.walletProfileMapper = walletProfileMapper;
         this.auditLogControl = auditLogControl;

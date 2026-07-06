@@ -5,7 +5,10 @@ using AegisVault.Api.Data.Mappers.Audit;
 using AegisVault.Api.Data.Mappers.App;
 using AegisVault.Api.Domain.Controls;
 using AegisVault.Api.Domain.Entities.Audit;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Domain.Interfaces;
+using AegisVault.Api.Domain.Services;
 using AegisVault.Api.Domain.Interfaces;
 using AegisVault.Api.Domain.Services;
 using AegisVault.Api.Services.App;
@@ -68,10 +71,40 @@ builder.Services.AddDbContext<AuditDbContext>(options =>
         npgsqlOptions.MapEnum<AuditExportStatus>("export_status", "audit");
         npgsqlOptions.MapEnum<AuditVerificationResult>("verification_result", "audit");
     }));
+    options.UseNpgsql(auditDbDataSource, npgsqlOptions =>
+    {
+        npgsqlOptions.MapEnum<AuditEventType>("event_type", "audit");
+        npgsqlOptions.MapEnum<AuditSeverity>("severity", "audit");
+        npgsqlOptions.MapEnum<AuditTargetType>("target_type", "audit");
+        npgsqlOptions.MapEnum<AuditExportFormat>("export_format", "audit");
+        npgsqlOptions.MapEnum<AuditExportStatus>("export_status", "audit");
+        npgsqlOptions.MapEnum<AuditVerificationResult>("verification_result", "audit");
+    }));
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(appDbDataSource, npgsqlOptions =>
     {
+        npgsqlOptions.MapEnum<UserRole>("user_role", "users");
+        npgsqlOptions.MapEnum<AccountStatus>("account_status", "users");
+        npgsqlOptions.MapEnum<ClientType>("client_type", "users");
+        npgsqlOptions.MapEnum<RecoveryCodeType>("recovery_code_type", "users");
+        npgsqlOptions.MapEnum<ReauthPurpose>("reauth_purpose", "users");
+        npgsqlOptions.MapEnum<SeverityLevel>("severity_level", "users");
+        npgsqlOptions.MapEnum<ChallengeStatus>("challenge_status", "users");
+        npgsqlOptions.MapEnum<NotificationEventType>("notification_event_type", "users");
+        npgsqlOptions.MapEnum<NotificationChannel>("notification_channel", "users");
+        npgsqlOptions.MapEnum<DeliveryStatus>("delivery_status", "users");
+        npgsqlOptions.MapEnum<ScopeType>("scope_type", "users");
+        npgsqlOptions.MapEnum<ActionType>("action_type", "users");
+        npgsqlOptions.MapEnum<RiskParameterDataType>("risk_parameter_data_type", "users");
+        npgsqlOptions.MapEnum<NetworkType>("network_type", "users");
+        npgsqlOptions.MapEnum<RecipientStatus>("recipient_status", "users");
+        npgsqlOptions.MapEnum<WalletOwnershipStatus>("wallet_ownership_status", "users");
+        npgsqlOptions.MapEnum<ImportStatus>("import_status", "users");
+        npgsqlOptions.MapEnum<TransactionSourceType>("transaction_source_type", "users");
+        npgsqlOptions.MapEnum<TransactionStatus>("transaction_status", "users");
+        npgsqlOptions.MapEnum<RiskLevel>("risk_level", "users");
+        npgsqlOptions.MapEnum<ApprovalStatus>("approval_status", "users");
         npgsqlOptions.MapEnum<UserRole>("user_role", "users");
         npgsqlOptions.MapEnum<AccountStatus>("account_status", "users");
         npgsqlOptions.MapEnum<ClientType>("client_type", "users");

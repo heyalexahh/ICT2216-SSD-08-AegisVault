@@ -40,16 +40,29 @@ namespace AegisVault.Api.Services.App
             var idleDeadline = issuedAt.AddMinutes(IdleMinutes);
             var absoluteDeadline = issuedAt.AddHours(AbsoluteHours);
 
+<<<<<<< HEAD
             var jwt = IssueJwt(userId, role, jti, issuedAt, absoluteDeadline, stage: null);
             var tokenHash = HashToken(jwt);
 
             await PersistSessionAsync(userId, jti, tokenHash, clientType, ipAddress, userAgent, issuedAt, idleDeadline);
+=======
+            var jwt = IssueJwt(userId, role, jti, issuedAt, expiresAt, stage: null);
+            var tokenHash = HashToken(jwt);
+
+            await PersistSessionAsync(userId, jti, tokenHash, clientType, ipAddress, userAgent, issuedAt, expiresAt);
+>>>>>>> origin/dev
 
             return jwt;
         }
 
+<<<<<<< HEAD
         // password-only success mints a 5-min stage=pending JWT. middleware rejects it on
         // protected routes so it can only be used to finish the TOTP step
+=======
+        // Password-only success mints a short-lived JWT with stage=pending. The JWT bearer
+        // middleware rejects any token with stage=pending on protected routes, so this can
+        // only be used to complete the TOTP step in POST /verify-totp.
+>>>>>>> origin/dev
         public async Task<string> CreatePendingAuthAsync(Guid userId, ClientType clientType, IPAddress? ipAddress, string? userAgent)
         {
             var jti = Guid.NewGuid().ToString();
@@ -64,7 +77,12 @@ namespace AegisVault.Api.Services.App
             return jwt;
         }
 
+<<<<<<< HEAD
         // returns null on any failure (bad signature, expiry, wrong stage, missing claims). no DB access
+=======
+        // Validate a pending-auth JWT and pull out the userId + jti. Returns null on any failure —
+        // signature mismatch, expiry, wrong stage, missing claims. Does not touch the DB.
+>>>>>>> origin/dev
         public (Guid userId, string jti)? ValidatePendingToken(string token)
         {
             var signingKey = _configuration["Jwt:SigningKey"]
@@ -100,7 +118,11 @@ namespace AegisVault.Api.Services.App
             }
         }
 
+<<<<<<< HEAD
         // revoke by jti, used by logout
+=======
+        // Revoke by jti (from the JWT sub-claim path — used by logout).
+>>>>>>> origin/dev
         public async Task<bool> RevokeSessionByJwtIdAsync(string jwtId)
         {
             var session = await _sessionMapper.FindByJwtIdAsync(jwtId);

@@ -3,8 +3,13 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Tests.Fakes;
 
+<<<<<<< HEAD
 // In-memory iRateLimitCountersMapper, just enough for AuthenticationControl's login flow.
 public class FakeRateLimitCountersMapper : iRateLimitCountersMapper
+=======
+// In-memory IRateLimitCountersMapper, just enough for AuthenticationControl's login flow.
+public class FakeRateLimitCountersMapper : IRateLimitCountersMapper
+>>>>>>> origin/dev
 {
     private readonly Dictionary<string, RateLimitCounter> _store = new();
 

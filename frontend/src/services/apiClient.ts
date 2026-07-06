@@ -20,7 +20,13 @@ export interface ApiRequestOptions<TBody> {
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "";
 
+<<<<<<< HEAD
 // these return 401 normally (wrong TOTP etc), don't fire the session-expired redirect or the auth pages loop
+=======
+// Paths that legitimately return 401 as part of their normal flow (login before TOTP,
+// verify-totp with wrong code, etc.). We must NOT trigger the session-expired redirect
+// on these, otherwise the auth pages get stuck in a reload loop.
+>>>>>>> origin/dev
 const AUTH_PATHS_ALLOWED_401 = [
   "/api/WebPortal/login",
   "/api/WebPortal/verify-totp",
@@ -30,7 +36,14 @@ const AUTH_PATHS_ALLOWED_401 = [
 type UnauthorizedHandler = () => void;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 
+<<<<<<< HEAD
 // set by AuthContext, handles 401 from expired/revoked sessions
+=======
+// Called by AuthContext on mount. When a protected API call returns 401 (session cookie
+// expired / revoked while localStorage still says the user is authenticated), this handler
+// clears local state and hard-redirects to /session-expired so the user gets a friendly
+// page instead of a blank one.
+>>>>>>> origin/dev
 export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
   unauthorizedHandler = handler;
 }

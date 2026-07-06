@@ -3,6 +3,11 @@ using AegisVault.Api.Data.UnitOfWork;
 using AegisVault.Api.Domain.Entities.Audit;
 using Microsoft.EntityFrameworkCore;
 
+using AegisVault.Api.Data.Interfaces.Audit;
+using AegisVault.Api.Data.UnitOfWork;
+using AegisVault.Api.Domain.Entities.Audit;
+using Microsoft.EntityFrameworkCore;
+
 namespace AegisVault.Api.Data.Mappers.Audit;
 
 public class AuditLogMapper : iAuditLogMapper

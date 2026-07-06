@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Copy } from "lucide-react";
 import QRCode from "qrcode";
+import QRCode from "qrcode";
 import { OtpInput } from "../../../components/auth/OtpInput";
 import { authService, type TotpSetup } from "../../../services/authService";
 import { AuthLayout } from "../../../layouts/AuthLayout";
@@ -48,6 +49,7 @@ export function TotpSetupPage() {
     setSubmitting(true);
     setError(null);
     try {
+      const outcome = await authService.verifyRegistrationTotp(codeValue);
       const outcome = await authService.verifyRegistrationTotp(codeValue);
       setCode(createEmptyOtp());
       // backup codes only come back once, pass via router state so a refresh drops them (SFR-1.9)

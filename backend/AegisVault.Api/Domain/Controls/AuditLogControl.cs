@@ -1,13 +1,17 @@
 using AegisVault.Api.Data.Interfaces.Audit;
 using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Services;
+<<<<<<< HEAD
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+=======
+>>>>>>> origin/dev
 
 namespace AegisVault.Api.Domain.Controls;
 
 public sealed class AuditLogControl
 {
+<<<<<<< HEAD
     private readonly iAuditLogMapper auditLogMapper;
     private readonly iAuditHashingService hashing;
     private readonly iAuditSigningService signing;
@@ -20,11 +24,24 @@ public sealed class AuditLogControl
         iAuditSigningService signing,
         AuditCanonicalizer canonicalizer,
         ILogger<AuditLogControl>? logger = null)
+=======
+    private readonly IAuditLogMapper auditLogMapper;
+    private readonly IAuditHashingService hashing;
+    private readonly IAuditSigningService signing;
+    private readonly AuditCanonicalizer canonicalizer;
+
+    public AuditLogControl(
+        IAuditLogMapper auditLogMapper,
+        IAuditHashingService hashing,
+        IAuditSigningService signing,
+        AuditCanonicalizer canonicalizer)
+>>>>>>> origin/dev
     {
         this.auditLogMapper = auditLogMapper;
         this.hashing = hashing;
         this.signing = signing;
         this.canonicalizer = canonicalizer;
+<<<<<<< HEAD
         this.logger = logger ?? NullLogger<AuditLogControl>.Instance;
     }
 
@@ -33,14 +50,22 @@ public sealed class AuditLogControl
     internal void NoteAppendFailure(Exception ex) =>
         logger.LogError(ex, "Audit append failed; a security event may be unrecorded.");
 
+=======
+    }
+
+>>>>>>> origin/dev
     public async Task<AuditLog> AppendAsync(AuditEventRequest request, CancellationToken cancellationToken)
     {
         return await auditLogMapper.AppendWithLockAsync(tip =>
         {
+<<<<<<< HEAD
         // postgres only stores microseconds, so truncate before hashing or verification
         // breaks after a round-trip
         var rawTimestamp = request.Metadata.TimestampUtc ?? DateTimeOffset.UtcNow;
         var timestamp = new DateTimeOffset(rawTimestamp.Ticks - (rawTimestamp.Ticks % 10), rawTimestamp.Offset);
+=======
+        var timestamp = request.Metadata.TimestampUtc ?? DateTimeOffset.UtcNow;
+>>>>>>> origin/dev
         var sequence = (tip?.SequenceNo ?? 0) + 1;
         var previousHash = tip?.EntryHash;
         var payloadHash = hashing.Sha256Hex(canonicalizer.Payload(request.Metadata.Metadata));

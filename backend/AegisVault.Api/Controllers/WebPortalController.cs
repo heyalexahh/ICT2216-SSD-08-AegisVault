@@ -9,6 +9,7 @@ using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
 using AegisVault.Api.Services.App;
 using BCrypt.Net;
+using BCrypt.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +24,7 @@ namespace AegisVault.Api.Controllers
     public class WebPortalController : BaseApiController
     {
         private const string SessionCookieName = "aegis_session";
+        private const string PendingCookieName = "aegis_pending";
         private const string PendingCookieName = "aegis_pending";
 
         private readonly AuthenticationControl _authControl;
@@ -58,6 +60,18 @@ namespace AegisVault.Api.Controllers
         [HttpPost("register")]
         public async Task<IActionResult> Register([FromBody] RegisterRequest request)
         {
+            if (!IsValidEmail(request.Email))
+            {
+                return BadRequest(new { Error = "Enter a valid email address." });
+            }
+            if (string.IsNullOrWhiteSpace(request.DisplayName))
+            {
+                return BadRequest(new { Error = "Enter your display name." });
+            }
+            if (!IsValidPassword(request.Password))
+            {
+                return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
             if (!IsValidEmail(request.Email))
             {
                 return BadRequest(new { Error = "Enter a valid email address." });
@@ -120,8 +134,11 @@ namespace AegisVault.Api.Controllers
                 HttpContext.Connection.RemoteIpAddress,
                 Request.Headers.UserAgent.ToString());
             SetPendingCookie(pendingToken);
+            SetPendingCookie(pendingToken);
             return Ok(new
             {
+                totpRequired = true,
+                mustCompleteSetup = !totpEnabled,
                 totpRequired = true,
                 mustCompleteSetup = !totpEnabled,
             });
@@ -173,6 +190,23 @@ namespace AegisVault.Api.Controllers
             }
             if (!valid)
             {
+                var user = await _accountControl.GetUserProfileAsync(request.Email);
+                if (user is not null)
+                {
+                    var candidate = request.Code.Trim().ToUpperInvariant();
+                    var active = await _recoveryControl.PeekActiveBackupCodesAsync(user.UserId);
+                    foreach (var bcode in active)
+                    {
+                        if (BCrypt.Net.BCrypt.Verify(candidate, bcode.CodeHash))
+                        {
+                            valid = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!valid)
+            {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
             }
             return Ok(new { Message = "Recovery code verified." });
@@ -181,6 +215,7 @@ namespace AegisVault.Api.Controllers
         [HttpPost("reset-password")]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
         {
+            if (!IsValidEmail(request.Email))
             if (!IsValidEmail(request.Email))
             {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
@@ -224,6 +259,7 @@ namespace AegisVault.Api.Controllers
 
         // -----------------------------------------
         // TOTP setup + verification (aegis_pending cookie flow)
+        // TOTP setup + verification (aegis_pending cookie flow)
         // -----------------------------------------
 
         // QR code + manual key for the setup wizard. pending cookie only,
@@ -233,14 +269,19 @@ namespace AegisVault.Api.Controllers
         {
             var pending = ReadPendingContext();
             if (pending is null) return Unauthorized();
+            var pending = ReadPendingContext();
+            if (pending is null) return Unauthorized();
 
+            var user = await _accountControl.GetUserProfileByIdAsync(pending.Value.userId);
             var user = await _accountControl.GetUserProfileByIdAsync(pending.Value.userId);
             if (user is null) return Unauthorized();
 
             try
             {
                 var secret = await _authControl.EnableTotpAsync(pending.Value.userId);
+                var secret = await _authControl.EnableTotpAsync(pending.Value.userId);
                 var manualKey = FormatManualKey(secret);
+                var otpauthUri = $"otpauth://totp/AegisVault:{Uri.EscapeDataString(user.Email)}?secret={secret}&issuer=AegisVault&algorithm=SHA1&digits=6&period=30";
                 var otpauthUri = $"otpauth://totp/AegisVault:{Uri.EscapeDataString(user.Email)}?secret={secret}&issuer=AegisVault&algorithm=SHA1&digits=6&period=30";
                 return Ok(new { secret, manualKey, otpauthUri });
             }
@@ -396,6 +437,10 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = PasswordRequirementsMessage });
             }
+            if (!IsValidPassword(request.NewPassword))
+            {
+                return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
             var success = await _authControl.ChangePasswordAsync(userId.Value, request.OldPassword, request.NewPassword);
             if (!success)
             {
@@ -507,6 +552,11 @@ namespace AegisVault.Api.Controllers
             {
                 await _sessionControl.RevokeSessionByJwtIdAsync(jti);
             }
+            var userId = GetAuthenticatedUserId();
+            await TryAuditAsync(AuditEventType.SESSION_REVOKED, AuditSeverity.LOW, "User session revoked by logout.", userId ?? Guid.Empty, User.FindFirst(ClaimTypes.Role)?.Value, AuditTargetType.SESSION, userId, new Dictionary<string, string?>
+            {
+                ["jwtIdHash"] = string.IsNullOrWhiteSpace(jti) ? null : Sha256Hex(jti),
+            });
             ClearSessionCookie();
             return Ok(new { Message = "Logged out successfully." });
         }

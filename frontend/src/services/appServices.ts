@@ -1,6 +1,17 @@
+<<<<<<< HEAD
 import { auditEvents, notifications, recipients, transactions, wallets } from "../mocks/appFixtures";
 import { apiFileRequest, apiRequest } from "./apiClient";
 import { NotificationCategory, RiskLevel, SeverityLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
+=======
+import { auditEvents, backupCodes, notifications, recipients, transactions, wallets } from "../mocks/appFixtures";
+import { apiFileRequest, apiRequest } from "./apiClient";
+import { RiskLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
+
+function assertMockMode() {
+  // Real endpoints for wallet/transaction/notification/audit data aren't wired yet, so mocks
+  // stay active in every build. Restore a VITE_USE_MOCK_API gate once real services exist.
+}
+>>>>>>> origin/dev
 
 function delay<T>(value: T, ms = 70): Promise<T> {
   return new Promise((resolve) => window.setTimeout(() => resolve(structuredClone(value)), ms));
@@ -181,7 +192,12 @@ function isCurrentMonthTransaction(transaction: TransactionRecord): boolean {
   return parsed.getFullYear() === now.getFullYear() && parsed.getMonth() === now.getMonth();
 }
 
+<<<<<<< HEAD
 // metadata is jsonb, descriptions live in {"note": "..."} so unwrap for display
+=======
+// wallet_profiles.metadata is a jsonb column, so free-text descriptions are
+// stored as {"note": "..."}. Unwrap it back to plain text for display.
+>>>>>>> origin/dev
 function walletDescription(metadata: string | null): string | undefined {
   if (!metadata) return undefined;
   try {
@@ -281,8 +297,18 @@ export const recipientService = {
   },
 };
 
+<<<<<<< HEAD
 // GET endpoints always return riskLevel/riskScore as null (only the submit response has them),
 // so risk is derived from transactionStatus below
+=======
+// Real backend shape from TransactionController (POST/GET /api/transactions,
+// GET /api/transactions/{id}). Two known gaps vs. the UI's TransactionRecord shape:
+//   - no recipient-address field on the backend entity yet, so `recipient` can't be
+//     populated from real data (mapped to "—" below)
+//   - riskLevel/riskScore only come back non-null on the response from the initial
+//     submit call; GET endpoints always return them as null, so `risk` below is
+//     derived from transactionStatus instead, which the backend does keep current
+>>>>>>> origin/dev
 interface TransactionApi {
   transactionId: string;
   walletProfileId: string;
@@ -312,12 +338,16 @@ export interface SubmitTransactionResult {
 
 export interface ApproveTransactionInput {
   reauthChallengeId: string;
+<<<<<<< HEAD
   // FR-4.4: high-risk approval needs password + TOTP
   password: string;
+=======
+>>>>>>> origin/dev
   authenticatorCode: string;
   remarks?: string;
 }
 
+<<<<<<< HEAD
 // FR-5.1: filters are applied server-side
 export interface TransactionHistoryFilters {
   walletProfileId?: string;
@@ -326,6 +356,8 @@ export interface TransactionHistoryFilters {
   riskLevel?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 }
 
+=======
+>>>>>>> origin/dev
 export interface RejectTransactionInput {
   reauthChallengeId: string;
   remarks?: string;
@@ -350,18 +382,27 @@ function toTransactionRecord(tx: TransactionApi): TransactionRecord {
   return {
     id: tx.transactionId,
     date: tx.transactionTimestamp ? formatDate(tx.transactionTimestamp) : "—",
+<<<<<<< HEAD
     wallet: tx.walletProfileId, // TODO resolve to a wallet label later
+=======
+    wallet: tx.walletProfileId, // TODO: resolve to a wallet label via walletService.getWallets() once cross-referenced lookups are wired
+>>>>>>> origin/dev
     recipient: tx.recipientAddress ? maskAddress(tx.recipientAddress) : "—",
     amount: tx.amount.toLocaleString(),
     network: networkLabel(tx.networkType),
     risk: riskFromTransaction(tx),
     approvalStatus: approvalStatusFromStatus(tx.transactionStatus),
+<<<<<<< HEAD
     source: "Manual", // backend doesn't expose sourceType yet
+=======
+    source: "Manual", // backend doesn't expose sourceType (MANUAL/IMPORTED) in this DTO yet
+>>>>>>> origin/dev
     hash: tx.transactionHash ?? "—",
   };
 }
 
 export const transactionService = {
+<<<<<<< HEAD
   getTransactions(filters?: TransactionHistoryFilters): Promise<TransactionRecord[]> {
     if (isTestEnv) return delay(transactions);
     const params = new URLSearchParams();
@@ -371,6 +412,11 @@ export const transactionService = {
     if (filters?.riskLevel) params.set("riskLevel", filters.riskLevel);
     const suffix = params.size > 0 ? `?${params.toString()}` : "";
     return apiRequest<TransactionApi[]>(`/api/transactions${suffix}`).then((rows) => rows.map(toTransactionRecord));
+=======
+  getTransactions(): Promise<TransactionRecord[]> {
+    if (isTestEnv) return delay(transactions);
+    return apiRequest<TransactionApi[]>("/api/transactions").then((rows) => rows.map(toTransactionRecord));
+>>>>>>> origin/dev
   },
   getTransaction(transactionId: string): Promise<TransactionRecord> {
     if (isTestEnv) return delay(transactions.find((tx) => tx.id === transactionId) ?? transactions[0]);
@@ -397,7 +443,12 @@ export const transactionService = {
       body: input,
     });
   },
+<<<<<<< HEAD
   // unused for now, risk-evaluation UI is out of scope
+=======
+  // NOTE: left in place since risk-evaluation UI is intentionally out of scope
+  // for this pass (see SubmitTransactionPage) — nothing currently calls this.
+>>>>>>> origin/dev
   evaluate: () => delay({ risk: RiskLevel.High, score: 86, rules: ["Untrusted recipient", "Amount exceeds high-risk threshold"], explanation: "This record needs explicit re-authentication before approval." }),
 };
 
@@ -793,3 +844,9 @@ export const auditService = {
   },
 };
 
+<<<<<<< HEAD
+=======
+export const authSkeletonService = {
+  getBackupCodes: () => delay(backupCodes),
+};
+>>>>>>> origin/dev

@@ -512,8 +512,13 @@ function WalletVerificationPanel({ walletId, verificationStatus, isActive, onVer
             <code>{message}</code>
           </div>
         )}
+<<<<<<< HEAD
         {status === "success" && <p className="alert success" role="status">Ownership verified. This wallet is now marked Verified.</p>}
         {status === "failed" && result && <p className="alert" role="status">The signing address did not match this wallet. This challenge failed, the wallet is still {result.ownershipStatus.toLowerCase()}. Regenerate a challenge and sign with this wallet's own account to try again.</p>}
+=======
+        {status === "success" && <p className="alert success" role="status">Ownership verified  Ethis wallet is now marked Verified.</p>}
+        {status === "failed" && result && <p className="alert" role="status">The signing address did not match this wallet. This challenge failed  Ethe wallet is still {result.ownershipStatus.toLowerCase()}. Regenerate a challenge and sign with this wallet's own account to try again.</p>}
+>>>>>>> origin/dev
         {error && <p className="alert" role="alert">{error}</p>}
         {!isActive && <p className="muted" role="note">Ownership verification is disabled for a deactivated wallet.</p>}
         <div className="risk-actions">
@@ -645,7 +650,12 @@ type SubmitStep = "details" | "review" | "submitting" | "result" | "submitted";
 type RecipientMode = "custom" | "trusted";
 const createEmptyOtp = () => ["", "", "", "", "", ""];
 
+<<<<<<< HEAD
 // backend NetworkType enum only has these two testnets
+=======
+// Backend NetworkType enum only supports these two testnets  Enarrower than
+// the Ethereum/Bitcoin/Polygon options used elsewhere for wallets/recipients.
+>>>>>>> origin/dev
 const BACKEND_NETWORKS: { value: string; label: string }[] = [
   { value: "SEPOLIA", label: "Ethereum Sepolia" },
   { value: "HOLESKY", label: "Ethereum Holesky" },
@@ -747,7 +757,10 @@ export function SubmitTransactionPage() {
   const [submitted, setSubmitted] = useState<TransactionRecord | null>(null);
   const [pendingReauth, setPendingReauth] = useState<PendingReauthentication | null>(null);
   const [authenticatorCode, setAuthenticatorCode] = useState(createEmptyOtp);
+<<<<<<< HEAD
   const [reauthPassword, setReauthPassword] = useState("");
+=======
+>>>>>>> origin/dev
   const [reauthenticating, setReauthenticating] = useState(false);
   const authenticatorCodeValue = authenticatorCode.join("");
 
@@ -820,21 +833,31 @@ export function SubmitTransactionPage() {
   }
 
   async function handleCompleteReauthentication() {
+<<<<<<< HEAD
     if (!pendingReauth || authenticatorCodeValue.length !== 6 || !reauthPassword || reauthenticating) return;
+=======
+    if (!pendingReauth || authenticatorCodeValue.length !== 6 || reauthenticating) return;
+>>>>>>> origin/dev
 
     setSubmitError(null);
     setReauthenticating(true);
     try {
       await transactionService.approveTransaction(pendingReauth.record.id, {
         reauthChallengeId: pendingReauth.challengeId,
+<<<<<<< HEAD
         password: reauthPassword,
+=======
+>>>>>>> origin/dev
         authenticatorCode: authenticatorCodeValue,
         remarks: draft.note || undefined,
       });
       setSubmitted({ ...pendingReauth.record, approvalStatus: "Successful" });
       setPendingReauth(null);
       setAuthenticatorCode(createEmptyOtp());
+<<<<<<< HEAD
       setReauthPassword("");
+=======
+>>>>>>> origin/dev
       setStep("submitted");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Reauthentication failed.";
@@ -971,8 +994,13 @@ export function SubmitTransactionPage() {
                   <span className="brand-mark" aria-hidden="true"><Shield size={22} /></span>
                   <strong>AegisVault</strong>
                 </div>
+<<<<<<< HEAD
                 <h2 id="transaction-reauth-title">Re-authentication required</h2>
                 <p className="muted">Enter your account password and the 6-digit code from your authenticator app</p>
+=======
+                <h2 id="transaction-reauth-title">Two-factor verification</h2>
+                <p className="muted">Enter the 6-digit code from your authenticator app</p>
+>>>>>>> origin/dev
                 <div className="transaction-risk-inline">
                   <TriangleAlert size={16} aria-hidden="true" />
                   <span>{pendingReauth.record.risk} Risk - reauthentication required</span>
@@ -983,6 +1011,7 @@ export function SubmitTransactionPage() {
                   <i />
                 </div>
                 <label className="field">
+<<<<<<< HEAD
                   Account password
                   <input
                     type="password"
@@ -996,6 +1025,8 @@ export function SubmitTransactionPage() {
                   />
                 </label>
                 <label className="field">
+=======
+>>>>>>> origin/dev
                   Verification code
                   <OtpInput
                     value={authenticatorCode}
@@ -1010,8 +1041,13 @@ export function SubmitTransactionPage() {
                   <button className="secondary-button" type="button" disabled={reauthenticating} onClick={() => void handleCancelReauthentication()}>
                     Back
                   </button>
+<<<<<<< HEAD
                   <button className="primary-button" type="button" disabled={authenticatorCodeValue.length !== 6 || !reauthPassword || reauthenticating} onClick={() => void handleCompleteReauthentication()}>
                     {reauthenticating ? "Verifying..." : "Verify & Approve"}
+=======
+                  <button className="primary-button" type="button" disabled={authenticatorCodeValue.length !== 6 || reauthenticating} onClick={() => void handleCompleteReauthentication()}>
+                    {reauthenticating ? "Verifying..." : "Verify Code"}
+>>>>>>> origin/dev
                   </button>
                 </div>
               </section>
@@ -1053,6 +1089,7 @@ export function SubmitTransactionPage() {
     </div>
   );
 }
+<<<<<<< HEAD
 
 type HistoryFilters = {
   walletProfileId: string;
@@ -1062,12 +1099,15 @@ type HistoryFilters = {
 };
 
 const emptyHistoryFilters: HistoryFilters = { walletProfileId: "", fromDate: "", toDate: "", riskLevel: "" };
+=======
+>>>>>>> origin/dev
 
 export function TransactionHistoryPage() {
   const [rows, setRows] = useState<TransactionRecord[]>([]);
   const [selected, setSelected] = useState<HistoryTransaction | null>(null);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+<<<<<<< HEAD
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<HistoryFilters>(emptyHistoryFilters);
   const [appliedFilters, setAppliedFilters] = useState<HistoryFilters>(emptyHistoryFilters);
@@ -1082,12 +1122,16 @@ export function TransactionHistoryPage() {
       riskLevel: appliedFilters.riskLevel || undefined,
     }).then(setRows);
   }, [appliedFilters]);
+=======
+  useEffect(() => { void transactionService.getTransactions().then(setRows); }, []);
+>>>>>>> origin/dev
   const allRows = getTransactionHistoryRows(rows);
   const filtered = allRows.filter((row) => `${row.wallet} ${row.hash} ${row.recipient}`.toLowerCase().includes(query.toLowerCase()));
   const pageSize = 5;
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const pagedRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+<<<<<<< HEAD
   const activeFilterCount = [appliedFilters.walletProfileId, appliedFilters.fromDate, appliedFilters.toDate, appliedFilters.riskLevel].filter(Boolean).length;
 
   // reset pagination when search/filters change. done during render because the
@@ -1098,6 +1142,12 @@ export function TransactionHistoryPage() {
     setPrevFilterKey(filterKey);
     setPage(1);
   }
+=======
+
+  useEffect(() => {
+    setPage(1);
+  }, [query]);
+>>>>>>> origin/dev
 
   return (
     <div className="transaction-history-page">
@@ -1594,9 +1644,16 @@ export function UserSecuritySettingsPage() {
       </SettingsSection>
 
       <SettingsSection icon={<Shield size={19} />} title="Two-Factor Authentication" subtitle="Manage your TOTP authenticator app and backup codes.">
+<<<<<<< HEAD
         <div className="authenticator-status">
           <div><strong>Authenticator App</strong><p>{profile?.security.totpEnabled ? "TOTP authentication is active and protecting your account." : "TOTP setup is pending — confirm your authenticator to finish."}</p></div>
           <WalletStatus status={profile?.security.totpEnabled ? "Active" : "Inactive"} />
+=======
+        <div className="authenticator-status"><div><strong>Authenticator App</strong><p>TOTP authentication is active and protecting your account.</p></div><WalletStatus status="Active" /></div>
+        <div className="security-action-grid">
+          <article><strong>Replace authenticator app</strong><p>Set up a new TOTP app - current codes will be invalidated.</p><button type="button">Requires re-authentication</button></article>
+          <article><strong>Regenerate backup codes</strong><p>Create a new set of one-time backup codes.</p><button className="danger-text" type="button">Requires re-authentication</button></article>
+>>>>>>> origin/dev
         </div>
         <div className="security-action-grid">
           <article><strong>Replace authenticator app</strong><p>Set up a new TOTP app - current codes will be invalidated.</p><button type="button" onClick={() => setTotpModal("replace")}>Replace (re-authentication required)</button></article>

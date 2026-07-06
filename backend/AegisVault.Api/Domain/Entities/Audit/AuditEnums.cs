@@ -65,6 +65,7 @@ public enum AuditEventType
     [PgName("AUDIT_VERIFICATION_COMPLETED")]
     AUDIT_VERIFICATION_COMPLETED,
     [PgName("AUDIT_ANCHOR_CREATED")]
+<<<<<<< HEAD
     AUDIT_ANCHOR_CREATED,
     [PgName("ADMIN_ACCOUNT_DISABLED")]
     ADMIN_ACCOUNT_DISABLED,
@@ -80,6 +81,9 @@ public enum AuditEventType
     // someone who's signed in hit a route their role isn't allowed to reach
     [PgName("ACCESS_DENIED")]
     ACCESS_DENIED
+=======
+    AUDIT_ANCHOR_CREATED
+>>>>>>> origin/dev
 }
 
 public enum AuditSeverity

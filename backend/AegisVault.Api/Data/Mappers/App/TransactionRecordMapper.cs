@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
+<<<<<<< HEAD
 public class TransactionRecordMapper : iTransactionRecordMapper
+=======
+public class TransactionRecordMapper : ITransactionRecordMapper
+>>>>>>> origin/dev
 {
     private readonly AppDbContext context;
 

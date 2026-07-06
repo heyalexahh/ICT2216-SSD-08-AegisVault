@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
@@ -6,6 +7,13 @@ using AegisVault.Api.Domain.Services;
 namespace AegisVault.Api.Domain.Controls;
 
 public interface iNotificationSender
+=======
+using AegisVault.Api.Domain.Entities.App;
+
+namespace AegisVault.Api.Domain.Controls;
+
+public interface INotificationSender
+>>>>>>> origin/dev
 {
     Task SendInAppNotificationAsync(
         Guid userId,
@@ -13,6 +21,7 @@ public interface iNotificationSender
         string title,
         string message,
         CancellationToken cancellationToken);
+<<<<<<< HEAD
 
     // FR-5.3: security events also go out by email, one retry (NFR-2.3), delivery state on the row
     Task SendEmailNotificationAsync(
@@ -46,12 +55,20 @@ public class NotificationControl : iNotificationSender, iNotification
     }
 
     public async Task SendInAppNotificationAsync(
+=======
+}
+
+public class NotificationControl : INotificationSender
+{
+    public Task SendInAppNotificationAsync(
+>>>>>>> origin/dev
         Guid userId,
         NotificationEventType eventType,
         string title,
         string message,
         CancellationToken cancellationToken)
     {
+<<<<<<< HEAD
         try
         {
             var now = DateTimeOffset.UtcNow;
@@ -168,5 +185,8 @@ public class NotificationControl : iNotificationSender, iNotification
     public Task<bool> MarkNotificationAsReadAsync(Guid currentUserId, Guid notificationId, CancellationToken cancellationToken)
     {
         return notificationMapper.MarkReadAsync(notificationId, currentUserId, DateTimeOffset.UtcNow, cancellationToken);
+=======
+        return Task.CompletedTask;
+>>>>>>> origin/dev
     }
 }

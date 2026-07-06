@@ -3,8 +3,13 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Tests.Fakes;
 
+<<<<<<< HEAD
 // In-memory iSessionMapper. Tests seed sessions then assert RevokeAllForUserAsync soft-revoked them (RevokedAt set, not removed).
 public class FakeSessionMapper : iSessionMapper
+=======
+// In-memory ISessionMapper. Tests seed sessions then assert RevokeAllForUserAsync soft-revoked them (RevokedAt set, not removed).
+public class FakeSessionMapper : ISessionMapper
+>>>>>>> origin/dev
 {
     private readonly List<UserSession> _sessions = new();
 
@@ -36,6 +41,7 @@ public class FakeSessionMapper : iSessionMapper
         foreach (var session in active) session.RevokedAt = now;
         return Task.FromResult(active.Count);
     }
+<<<<<<< HEAD
 
     public Task TouchAsync(string jwtId, DateTimeOffset newIdleDeadline)
     {
@@ -49,4 +55,6 @@ public class FakeSessionMapper : iSessionMapper
         var removed = _sessions.RemoveAll(s => s.ExpiresAt < cutoffUtc || s.RevokedAt != null);
         return Task.FromResult(removed);
     }
+=======
+>>>>>>> origin/dev
 }

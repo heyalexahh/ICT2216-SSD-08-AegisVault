@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
+<<<<<<< HEAD
 public class NotificationMapper : iNotificationMapper
+=======
+public class NotificationMapper : INotificationMapper
+>>>>>>> origin/dev
 {
     private readonly AppDbContext db;
 
@@ -89,6 +93,7 @@ public class NotificationMapper : iNotificationMapper
             && notification.CreatedAt >= since,
             cancellationToken);
     }
+<<<<<<< HEAD
 
     public async Task<int> CountConsecutiveEmailFailuresAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -108,4 +113,6 @@ public class NotificationMapper : iNotificationMapper
         }
         return consecutiveFailures;
     }    
+=======
+>>>>>>> origin/dev
 }

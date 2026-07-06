@@ -1,7 +1,13 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Controls;
+<<<<<<< HEAD
+=======
+using AegisVault.Api.Domain.Entities.Audit;
+>>>>>>> origin/dev
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
 using AegisVault.Api.Domain.Services;
@@ -33,6 +39,7 @@ namespace AegisVault.Api.Services.App
         private readonly iUserCredentialMapper _credentialMapper;
         private readonly iRateLimitCountersMapper _rateLimitMapper;
         private readonly IDataProtector _totpProtector;
+<<<<<<< HEAD
         private readonly iSecretProtector? _secretProtector;
         private readonly iSessionMapper? _sessionMapper;
         private readonly Domain.Controls.AuditLogControl? _auditLogControl;
@@ -58,11 +65,22 @@ namespace AegisVault.Api.Services.App
             iSessionMapper? sessionMapper = null,
             Domain.Controls.AdminAlertControl? adminAlert = null,
             ILogger<AuthenticationControl>? logger = null)
+=======
+        private readonly AuditLogControl? _auditLogControl;
+
+        public AuthenticationControl(
+            IUserAccountMapper userAccountMapper,
+            IUserCredentialMapper credentialMapper,
+            IRateLimitCountersMapper rateLimitMapper,
+            IDataProtectionProvider dataProtectionProvider,
+            AuditLogControl? auditLogControl = null)
+>>>>>>> origin/dev
         {
             _userAccountMapper = userAccountMapper;
             _credentialMapper = credentialMapper;
             _rateLimitMapper = rateLimitMapper;
             _totpProtector = dataProtectionProvider.CreateProtector("AegisVault.TotpSecret");
+<<<<<<< HEAD
             _secretProtector = secretProtector;
             _sessionMapper = sessionMapper;
             _auditLogControl = auditLogControl;
@@ -100,20 +118,41 @@ namespace AegisVault.Api.Services.App
                 }
             }
             return _totpProtector.Unprotect(stored);
+=======
+            _auditLogControl = auditLogControl;
+>>>>>>> origin/dev
         }
 
         public async Task<LoginResult> AuthenticateAsync(string email, string password, string clientIpAddress)
         {
+<<<<<<< HEAD
             // per-minute rate limits, 10/min per IP and 5/min per account (NFSR-2.2). checked before
             // we even look up the account so a real and a made-up email behave the same (SFR-1.6).
             var ipRateLimit = await GetOrCreateRateLimitAsync($"ip:{clientIpAddress}", ActionType.LOGIN, windowMinutes: 1);
             var userRateLimit = await GetOrCreateRateLimitAsync($"acct:{email}", ActionType.LOGIN, windowMinutes: 1);
+=======
+            var user = await _userAccountMapper.FindByUsernameAsync(email);
+            if (user == null)
+            {
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.MEDIUM, "Password login failed for unknown account.", Guid.Empty, null, AuditTargetType.USER_ACCOUNT, null, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["emailHash"] = Sha256Hex(email.Trim().ToLowerInvariant()),
+                    ["reason"] = "UNKNOWN_USER",
+                });
+                return new LoginResult(false, "Invalid email or password.");
+            }
+>>>>>>> origin/dev
 
             if (ipRateLimit.AttemptCount >= _ipMaxPerMinute || userRateLimit.AttemptCount >= _accountMaxPerMinute)
             {
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Password login blocked by rate limit.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = "RATE_LIMIT",
+                });
                 return new LoginResult(false, "Too many login attempts. Please try again later.");
             }
 
+<<<<<<< HEAD
             var user = await _userAccountMapper.FindByUsernameAsync(email);
             var credentials = user is null ? null : await _credentialMapper.FindCredentialByUserIdAsync(user.UserId);
             var isLocked = credentials?.LockedUntil is { } lockedUntil && lockedUntil > DateTimeOffset.UtcNow;
@@ -122,6 +161,33 @@ namespace AegisVault.Api.Services.App
             // so timing doesn't give away whether the email exists (SFR-1.7)
             bool passwordMatches = BCrypt.Net.BCrypt.Verify(password, credentials?.PasswordHash ?? DummyPasswordHash);
             bool isPasswordValid = passwordMatches && user is not null && credentials is not null && !isLocked;
+=======
+            // 2. Fetch Credentials
+            var credentials = await _credentialMapper.FindCredentialByUserIdAsync(user.UserId);
+            if (credentials == null)
+            {
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Password login failed because credentials were unavailable.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = "MISSING_CREDENTIALS",
+                });
+                return new LoginResult(false, "Invalid email or password.");
+            }
+
+            // 3. Check Account Lock
+            if (credentials.LockedUntil.HasValue && credentials.LockedUntil.Value > DateTimeOffset.UtcNow)
+            {
+                var lockoutTimeRemaining = credentials.LockedUntil.Value - DateTimeOffset.UtcNow;
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Password login failed because account is locked.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = "ACCOUNT_LOCKED",
+                    ["lockedUntil"] = credentials.LockedUntil.Value.ToUniversalTime().ToString("O"),
+                });
+                return new LoginResult(false, $"Account is locked. Try again in {lockoutTimeRemaining.TotalMinutes:F0} minutes.");
+            }
+
+            // 4. Verify Password using BCrypt
+            bool isPasswordValid = BCrypt.Net.BCrypt.Verify(password, credentials.PasswordHash);
+>>>>>>> origin/dev
 
             if (!isPasswordValid)
             {
@@ -133,6 +199,7 @@ namespace AegisVault.Api.Services.App
                 // the sliding lockout window + credential lock only make sense for a real, unlocked account
                 if (user is not null && credentials is not null && !isLocked)
                 {
+<<<<<<< HEAD
                     // consecutive failures in a sliding window (NFSR-2.1); the window expiring resets the
                     // count, so old failures age out. we decide lockout on the count the increment gave
                     // back, so parallel requests can't slip past the ceiling.
@@ -164,11 +231,27 @@ namespace AegisVault.Api.Services.App
                                 CancellationToken.None);
                         }
                     }
+=======
+                    var lockUntil = DateTimeOffset.UtcNow.AddMinutes(15);
+                    await _credentialMapper.UpdateLockedUntilAsync(user.UserId, lockUntil);
+                    await TryAuditAsync(AuditEventType.ACCOUNT_LOCKOUT, AuditSeverity.CRITICAL, "Account locked after repeated failed password attempts.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                    {
+                        ["failedLoginCount"] = newFailedCount.ToString(),
+                        ["lockedUntil"] = lockUntil.ToUniversalTime().ToString("O"),
+                    });
+                    return new LoginResult(false, "Too many failed attempts. Account locked for 15 minutes.");
+>>>>>>> origin/dev
                 }
 
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.MEDIUM, "Password login failed.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = "BAD_PASSWORD",
+                    ["failedLoginCount"] = newFailedCount.ToString(),
+                });
                 return new LoginResult(false, "Invalid email or password.");
             }
 
+<<<<<<< HEAD
             // same error as wrong password so we don't reveal the account is locked/disabled (FR-6.2, SFR-1.6, SFR-1.16)
             if (user!.AccountStatus == AccountStatus.DISABLED || user.AccountStatus == AccountStatus.LOCKED)
             {
@@ -176,6 +259,21 @@ namespace AegisVault.Api.Services.App
             }
 
             // reset lockout + rate-limit counters. ResetCounterByScopeAsync is a no-op if the row doesn't exist yet
+=======
+            // 5. Reject disabled or admin-locked accounts with the generic error so account status is never disclosed (FR-6.2, SFR-1.6, SFR-1.16). Checked after password verification so this path is indistinguishable from a wrong password.
+            if (user.AccountStatus == AccountStatus.DISABLED || user.AccountStatus == AccountStatus.LOCKED)
+            {
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Password login failed because account is not active.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = user.AccountStatus.ToString(),
+                });
+                return new LoginResult(false, "Invalid email or password.");
+            }
+
+            // 6. Successful Login — reset lockout state and any existing rate-limit counters.
+            // ResetCounterAsync is a no-op if the counter row doesn't exist yet (first successful
+            // login has nothing to reset), so we don't need to persist fresh zero-count rows here.
+>>>>>>> origin/dev
             await _credentialMapper.UpdateFailedLoginCountAsync(user.UserId, 0);
             await _credentialMapper.UpdateLockedUntilAsync(user.UserId, null);
             await _rateLimitMapper.ResetCounterByScopeAsync($"acct:{email}", ActionType.LOGIN);
@@ -212,10 +310,41 @@ namespace AegisVault.Api.Services.App
                 return false;
             }
 
+<<<<<<< HEAD
             // the second factor gets the same brute-force protection as the password step (NFSR-2.1) -
             // otherwise someone who already has the password could hammer /verify-totp forever. the
             // lockout is shared with the password path through the credential row.
             if (credentials.LockedUntil is { } lockedUntil && lockedUntil > DateTimeOffset.UtcNow)
+=======
+            try
+            {
+                string decryptedSecretBase32 = _totpProtector.Unprotect(credentials.TotpSecretEncrypted);
+                byte[] secretKeyBytes = Base32Encoding.ToBytes(decryptedSecretBase32);
+
+                var totp = new Totp(secretKeyBytes);
+                // ±1 30s step tolerance — absorbs boundary races and small clock drift between
+                // the container host and the user's device. Otp.NET defaults to zero, which is
+                // too strict for real-world use.
+                bool ok = totp.VerifyTotp(totpCode, out _, new VerificationWindow(previous: 1, future: 1));
+                if (!ok) return false;
+
+                // First successful verification completes setup: flip TotpEnabled AND move the
+                // account from PENDING_VERIFICATION to ACTIVE (SFR-1.4).
+                if (!credentials.TotpEnabled)
+                {
+                    await _credentialMapper.SetTotpEnabledAsync(userId, true);
+                    var user = await _userAccountMapper.FindByIdAsync(userId);
+                    if (user is not null && user.AccountStatus == AccountStatus.PENDING_VERIFICATION)
+                    {
+                        user.AccountStatus = AccountStatus.ACTIVE;
+                        user.UpdatedAt = DateTimeOffset.UtcNow;
+                        await _userAccountMapper.UpdateAsync(user);
+                    }
+                }
+                return true;
+            }
+            catch
+>>>>>>> origin/dev
             {
                 return false;
             }
@@ -407,6 +536,42 @@ namespace AegisVault.Api.Services.App
                 WindowStartAt = DateTimeOffset.UtcNow,
                 ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(windowMinutes)
             };
+        }
+
+        private async Task TryAuditAsync(
+            AuditEventType eventType,
+            AuditSeverity severity,
+            string summary,
+            Guid actorId,
+            string? actorRole,
+            AuditTargetType? targetType,
+            Guid? targetId,
+            string? sourceIp,
+            string? userAgent,
+            IReadOnlyDictionary<string, string?> metadata)
+        {
+            if (_auditLogControl is null) return;
+            try
+            {
+                await _auditLogControl.AppendAsync(new AuditEventRequest(
+                    eventType,
+                    severity,
+                    summary,
+                    new AuditActorContext(actorId, actorRole),
+                    new AuditTargetContext(targetType, targetId),
+                    new AuditMetadataContext(sourceIp, userAgent, null, metadata)),
+                    CancellationToken.None);
+            }
+            catch
+            {
+                // Authentication must not fail-open or fail-closed because audit persistence is briefly unavailable.
+            }
+        }
+
+        private static string Sha256Hex(string value)
+        {
+            var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value));
+            return Convert.ToHexString(bytes).ToLowerInvariant();
         }
     }
 }

@@ -12,6 +12,7 @@ public class WalletVerificationControl
     private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(10);
     private static readonly EthereumMessageSigner MessageSigner = new();
 
+<<<<<<< HEAD
     private readonly iWalletVerificationMapper walletVerificationMapper;
     private readonly iWalletProfileMapper walletProfileMapper;
     private readonly AuditLogControl? auditLogControl;
@@ -19,6 +20,15 @@ public class WalletVerificationControl
     public WalletVerificationControl(
         iWalletVerificationMapper walletVerificationMapper,
         iWalletProfileMapper walletProfileMapper,
+=======
+    private readonly IWalletVerificationMapper walletVerificationMapper;
+    private readonly IWalletProfileMapper walletProfileMapper;
+    private readonly AuditLogControl? auditLogControl;
+
+    public WalletVerificationControl(
+        IWalletVerificationMapper walletVerificationMapper,
+        IWalletProfileMapper walletProfileMapper,
+>>>>>>> origin/dev
         AuditLogControl? auditLogControl = null)
     {
         this.walletVerificationMapper = walletVerificationMapper;

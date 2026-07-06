@@ -1,14 +1,23 @@
 using System.Text;
+<<<<<<< HEAD
 using Microsoft.Extensions.Hosting;
+=======
+>>>>>>> origin/dev
 using NSec.Cryptography;
 
 namespace AegisVault.Api.Domain.Services;
 
+<<<<<<< HEAD
 public sealed class AuditSigningService : iAuditSigningService
 {
     private static readonly SignatureAlgorithm Algorithm = SignatureAlgorithm.Ed25519;
     // dev-only seed so you can sign the audit chain locally without any config. it's sitting right
     // here in source, so it must never sign a real log - the constructor refuses it outside Development.
+=======
+public sealed class AuditSigningService : IAuditSigningService
+{
+    private static readonly SignatureAlgorithm Algorithm = SignatureAlgorithm.Ed25519;
+>>>>>>> origin/dev
     private static readonly byte[] DevelopmentPrivateKey =
     [
         0x43, 0x6f, 0x64, 0x65, 0x78, 0x2d, 0x41, 0x65,
@@ -20,6 +29,7 @@ public sealed class AuditSigningService : iAuditSigningService
     private readonly Key signingKey;
     private readonly PublicKey verificationKey;
 
+<<<<<<< HEAD
     public AuditSigningService(IConfiguration configuration, IHostEnvironment? environment = null, iSecretProtector? secretProtector = null)
     {
         SigningKeyId = configuration["AuditSigning:SigningKeyId"] ?? "DEV-AUDIT-SEED-KEY-2026-001";
@@ -42,6 +52,12 @@ public sealed class AuditSigningService : iAuditSigningService
             }
             privateKeyBytes = DevelopmentPrivateKey;
         }
+=======
+    public AuditSigningService(IConfiguration configuration)
+    {
+        SigningKeyId = configuration["AuditSigning:SigningKeyId"] ?? "DEV-AUDIT-SEED-KEY-2026-001";
+        var privateKeyBytes = TryDecodeBase64(configuration["AuditSigning:PrivateKeyBase64"]) ?? DevelopmentPrivateKey;
+>>>>>>> origin/dev
         signingKey = Key.Import(
             Algorithm,
             privateKeyBytes,

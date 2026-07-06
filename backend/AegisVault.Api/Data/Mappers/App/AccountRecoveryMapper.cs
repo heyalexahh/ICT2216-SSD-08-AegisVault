@@ -33,6 +33,12 @@ public class AccountRecoveryMapper : iAccountRecoveryMapper
         await _context.SaveChangesAsync();
     }
 
+    public async Task InsertRecoveryCodesAsync(IEnumerable<RecoveryCode> codes)
+    {
+        await _context.RecoveryCodes.AddRangeAsync(codes);
+        await _context.SaveChangesAsync();
+    }
+
     public async Task UpdateRecoveryCodeStatusAsync(Guid recoveryCodeId, bool isConsumed)
     {
         var code = await _context.RecoveryCodes.FindAsync(recoveryCodeId);

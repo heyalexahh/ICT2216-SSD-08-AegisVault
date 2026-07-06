@@ -3,9 +3,14 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Tests.Fakes;
 
+<<<<<<< HEAD
 // reads return detached clones like the real AsNoTracking mapper, so a control
 // that mutates but forgets to persist gets caught
 public class FakeUserAccountMapper : iUserAccountMapper
+=======
+// In-memory IUserAccountMapper. Reads return detached clones and only UpdateAsync writes back, mirroring the real mapper's AsNoTracking behaviour so a control that mutates but forgets to persist is caught.
+public class FakeUserAccountMapper : IUserAccountMapper
+>>>>>>> origin/dev
 {
     private readonly Dictionary<Guid, UserAccount> _store = new();
 

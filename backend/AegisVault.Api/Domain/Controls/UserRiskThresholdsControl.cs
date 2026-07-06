@@ -1,4 +1,5 @@
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
 using AuditEventType = AegisVault.Api.Domain.Entities.Audit.AuditEventType;
@@ -17,7 +18,10 @@ public class UserRiskThresholdsControl
     private readonly iUserRiskThresholdReadMapper userRiskThresholdReadMapper;
     private readonly iUserRiskThresholdWriteMapper userRiskThresholdWriteMapper;
     private readonly SystemRiskParametersControl systemRiskParametersControl;
+<<<<<<< HEAD
 
+=======
+>>>>>>> origin/dev
     private readonly AuditLogControl? auditLogControl;
 
     public UserRiskThresholdsControl(
@@ -88,12 +92,19 @@ public class UserRiskThresholdsControl
 
             ValidateParameterValue(parameter, update.ThresholdValue);
             await userRiskThresholdWriteMapper.UpsertAsync(userId, parameter.ParameterId, update.ThresholdValue, now, cancellationToken);
+<<<<<<< HEAD
 
             // FR-7.1: user threshold changes get audited
             await auditLogControl.AppendSafeAsync(
                 AuditEventType.RISK_PARAMETER_UPDATED,
                 AuditSeverity.LOW,
                 $"User risk threshold {parameter.ParameterCode} updated.",
+=======
+            await auditLogControl.AppendSafeAsync(
+                AuditEventType.RISK_PARAMETER_UPDATED,
+                AuditSeverity.MEDIUM,
+                "User risk threshold updated.",
+>>>>>>> origin/dev
                 userId,
                 "USER",
                 AuditTargetType.RISK_PARAMETER,
@@ -101,7 +112,11 @@ public class UserRiskThresholdsControl
                 new Dictionary<string, string?>
                 {
                     ["parameterCode"] = parameter.ParameterCode,
+<<<<<<< HEAD
                     ["thresholdValue"] = update.ThresholdValue,
+=======
+                    ["scope"] = "USER_THRESHOLD",
+>>>>>>> origin/dev
                 },
                 cancellationToken);
         }

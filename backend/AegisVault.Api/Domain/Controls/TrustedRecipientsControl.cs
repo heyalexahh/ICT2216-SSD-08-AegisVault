@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
 using AuditEventType = AegisVault.Api.Domain.Entities.Audit.AuditEventType;
@@ -12,6 +13,7 @@ public class TrustedRecipientsControl
 {
     private static readonly Regex AddressPattern = new("^0x[0-9a-fA-F]{40}$", RegexOptions.Compiled);
 
+<<<<<<< HEAD
     private readonly iTrustedRecipientMapper trustedRecipientMapper;
     private readonly AuditLogControl? auditLogControl;
     private readonly iNotificationSender notification;
@@ -30,6 +32,15 @@ public class TrustedRecipientsControl
         this.notification = notification;
         this.auditLogControl = auditLogControl;
         this.rateLimitMapper = rateLimitMapper;
+=======
+    private readonly ITrustedRecipientMapper trustedRecipientMapper;
+    private readonly AuditLogControl? auditLogControl;
+
+    public TrustedRecipientsControl(ITrustedRecipientMapper trustedRecipientMapper, AuditLogControl? auditLogControl = null)
+    {
+        this.trustedRecipientMapper = trustedRecipientMapper;
+        this.auditLogControl = auditLogControl;
+>>>>>>> origin/dev
     }
 
     public async Task<TrustedRecipientResponse> AddTrustedRecipientAsync(Guid userId, CreateTrustedRecipientRequest request, CancellationToken cancellationToken)
@@ -62,12 +73,18 @@ public class TrustedRecipientsControl
 
         await trustedRecipientMapper.AddAsync(recipient, cancellationToken);
         await trustedRecipientMapper.SaveChangesAsync(cancellationToken);
+<<<<<<< HEAD
 
         // FR-7.1: audit; FR-5.2/FR-5.3: notify the owner so a hijacked session adding an
         // exfil address gets noticed fast
         await auditLogControl.AppendSafeAsync(
             AuditEventType.TRUSTED_RECIPIENT_ADDED,
             AuditSeverity.MEDIUM,
+=======
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRUSTED_RECIPIENT_ADDED,
+            AuditSeverity.LOW,
+>>>>>>> origin/dev
             "Trusted recipient added.",
             userId,
             "USER",
@@ -79,6 +96,7 @@ public class TrustedRecipientsControl
                 ["recipientAddressHash"] = AuditEventSafeAppender.Sha256Hex(recipient.RecipientAddress),
             },
             cancellationToken);
+<<<<<<< HEAD
         await notification.SendInAppNotificationAsync(
             userId,
             NotificationEventType.TRUSTED_RECIPIENT_ADDED,
@@ -93,6 +111,8 @@ public class TrustedRecipientsControl
             "If you did not do this, sign in and remove it, then change your password.",
             cancellationToken);
 
+=======
+>>>>>>> origin/dev
         return ToResponse(recipient);
     }
 
@@ -116,7 +136,10 @@ public class TrustedRecipientsControl
         recipient.Remarks = request.Remarks;
         recipient.UpdatedAt = DateTimeOffset.UtcNow;
         await trustedRecipientMapper.SaveChangesAsync(cancellationToken);
+<<<<<<< HEAD
 
+=======
+>>>>>>> origin/dev
         await auditLogControl.AppendSafeAsync(
             AuditEventType.TRUSTED_RECIPIENT_UPDATED,
             AuditSeverity.LOW,
@@ -125,9 +148,17 @@ public class TrustedRecipientsControl
             "USER",
             AuditTargetType.TRUSTED_RECIPIENT,
             recipient.TrustedRecipientId,
+<<<<<<< HEAD
             null,
             cancellationToken);
 
+=======
+            new Dictionary<string, string?>
+            {
+                ["network"] = recipient.NetworkType.ToString(),
+            },
+            cancellationToken);
+>>>>>>> origin/dev
         return ToResponse(recipient);
     }
 
@@ -141,7 +172,10 @@ public class TrustedRecipientsControl
             recipient.RemovedAt = now;
             recipient.UpdatedAt = now;
             await trustedRecipientMapper.SaveChangesAsync(cancellationToken);
+<<<<<<< HEAD
 
+=======
+>>>>>>> origin/dev
             await auditLogControl.AppendSafeAsync(
                 AuditEventType.TRUSTED_RECIPIENT_REMOVED,
                 AuditSeverity.MEDIUM,
@@ -152,6 +186,7 @@ public class TrustedRecipientsControl
                 recipient.TrustedRecipientId,
                 new Dictionary<string, string?>
                 {
+<<<<<<< HEAD
                     ["recipientAddressHash"] = AuditEventSafeAppender.Sha256Hex(recipient.RecipientAddress),
                 },
                 cancellationToken);
@@ -161,6 +196,11 @@ public class TrustedRecipientsControl
                 "Trusted recipient removed",
                 $"Recipient '{recipient.RecipientLabel}' ({MaskAddress(recipient.RecipientAddress)}) was removed from your trusted list.",
                 cancellationToken);
+=======
+                    ["network"] = recipient.NetworkType.ToString(),
+                },
+                cancellationToken);
+>>>>>>> origin/dev
         }
 
         return ToResponse(recipient);

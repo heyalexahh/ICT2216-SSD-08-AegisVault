@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { setUnauthorizedHandler } from "../services/apiClient";
+import { setUnauthorizedHandler } from "../services/apiClient";
 import { authService } from "../services/authService";
 import { type CurrentUser } from "../types/domain";
 import { AuthContext, type AuthContextValue } from "./authContextObject";
@@ -55,6 +56,10 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         return authService.beginPasswordLogin({ email, password });
       },
       async completeTotpLogin(code: string) {
+        const outcome = await authService.verifyLoginTotp(code);
+        setUser(outcome.user);
+        window.localStorage.setItem(storageKey, JSON.stringify(outcome.user));
+        return outcome;
         const outcome = await authService.verifyLoginTotp(code);
         setUser(outcome.user);
         window.localStorage.setItem(storageKey, JSON.stringify(outcome.user));

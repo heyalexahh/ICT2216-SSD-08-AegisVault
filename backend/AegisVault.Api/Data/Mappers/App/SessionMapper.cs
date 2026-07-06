@@ -38,13 +38,19 @@ public class SessionMapper : iSessionMapper
         return await _context.SaveChangesAsync() > 0;
     }
 
+<<<<<<< HEAD
     // soft-revoke all of a user's sessions, used on password reset (SFR-1.12) and admin disable (FR-6.2)
+=======
+    // Soft-revokes every un-revoked session for the given user. Used on password reset
+    // (SFR-1.12) and on administrator account disable (FR-6.2). Returns the number of rows updated.
+>>>>>>> origin/dev
     public async Task<int> RevokeAllForUserAsync(Guid userId)
     {
         return await _context.UserSessions
             .Where(s => s.UserId == userId && s.RevokedAt == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevokedAt, (DateTimeOffset?)DateTimeOffset.UtcNow));
     }
+<<<<<<< HEAD
 
     public async Task TouchAsync(string jwtId, DateTimeOffset newIdleDeadline)
     {
@@ -60,4 +66,6 @@ public class SessionMapper : iSessionMapper
             .Where(s => s.ExpiresAt < cutoffUtc || s.RevokedAt != null)
             .ExecuteDeleteAsync();
     }
+=======
+>>>>>>> origin/dev
 }
