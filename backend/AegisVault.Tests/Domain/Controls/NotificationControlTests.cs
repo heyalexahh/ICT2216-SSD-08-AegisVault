@@ -81,4 +81,65 @@ public class NotificationControlTests
         Assert.Equal(DeliveryStatus.FAILED, notification.DeliveryStatus);
         Assert.NotNull(notification.FailedAt);
     }
+
+    // SFR-5.3: stop delivering to an address that has failed 3 times in a row.
+    private void SeedEmail(Guid userId, DeliveryStatus status, DateTimeOffset createdAt)
+        => _notifications.Store.Add(new Notification
+        {
+            NotificationId = Guid.NewGuid(),
+            UserId = userId,
+            EventType = NotificationEventType.ACCOUNT_RECOVERY,
+            Channel = NotificationChannel.EMAIL,
+            DeliveryStatus = status,
+            CreatedAt = createdAt,
+        });
+
+    [Fact]
+    public async Task EmailNotification_ThreeConsecutiveFailures_IsSuppressed()
+    {
+        var control = CreateControl();
+        var userId = SeedUser();
+        var now = DateTimeOffset.UtcNow;
+        SeedEmail(userId, DeliveryStatus.FAILED, now.AddMinutes(-3));
+        SeedEmail(userId, DeliveryStatus.FAILED, now.AddMinutes(-2));
+        SeedEmail(userId, DeliveryStatus.FAILED, now.AddMinutes(-1));
+
+        await control.SendEmailNotificationAsync(userId, NotificationEventType.TRUSTED_RECIPIENT_ADDED, "New recipient", "A recipient was added.", CancellationToken.None);
+
+        // No send attempt and no new row once the address is at 3 consecutive failures.
+        Assert.Equal(0, _email.SendAttempts);
+        Assert.Equal(3, _notifications.Store.Count);
+    }
+
+    [Fact]
+    public async Task EmailNotification_TwoConsecutiveFailures_StillDelivers()
+    {
+        var control = CreateControl();
+        var userId = SeedUser();
+        var now = DateTimeOffset.UtcNow;
+        SeedEmail(userId, DeliveryStatus.FAILED, now.AddMinutes(-2));
+        SeedEmail(userId, DeliveryStatus.FAILED, now.AddMinutes(-1));
+        _email.ScriptedResults.Enqueue(true);
+
+        await control.SendEmailNotificationAsync(userId, NotificationEventType.TRUSTED_RECIPIENT_ADDED, "New recipient", "A recipient was added.", CancellationToken.None);
+
+        Assert.True(_email.SendAttempts >= 1);
+        Assert.Contains(_notifications.Store, n => n.Channel == NotificationChannel.EMAIL && n.DeliveryStatus == DeliveryStatus.SENT);
+    }
+
+    [Fact]
+    public async Task EmailNotification_RecentSuccessBreaksFailureStreak_StillDelivers()
+    {
+        var control = CreateControl();
+        var userId = SeedUser();
+        var now = DateTimeOffset.UtcNow;
+        SeedEmail(userId, DeliveryStatus.FAILED, now.AddMinutes(-3));
+        SeedEmail(userId, DeliveryStatus.FAILED, now.AddMinutes(-2));
+        SeedEmail(userId, DeliveryStatus.SENT, now.AddMinutes(-1)); // most recent success resets the streak
+        _email.ScriptedResults.Enqueue(true);
+
+        await control.SendEmailNotificationAsync(userId, NotificationEventType.TRUSTED_RECIPIENT_ADDED, "New recipient", "A recipient was added.", CancellationToken.None);
+
+        Assert.True(_email.SendAttempts >= 1);
+    }
 }
