@@ -20,12 +20,17 @@ services:
   db-audit:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: audit
-      POSTGRES_PASSWORD: ci_only_audit_pw
+      POSTGRES_USER: audit_owner
+      POSTGRES_PASSWORD: ci_only_audit_owner_pw
       POSTGRES_DB: aegisvault_audit
+      AUDIT_WRITER_PASSWORD: ci_only_audit_writer_pw
+      AUDIT_READER_PASSWORD: ci_only_audit_reader_pw
+    volumes:
+      - ./database/audit_schema.sql:/docker-entrypoint-initdb.d/audit_schema.sql:ro
+      - ./database/audit_roles.sh:/docker-entrypoint-initdb.d/zz_audit_roles.sh:ro
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U audit -d aegisvault_audit"]
+      test: ["CMD-SHELL", "pg_isready -U audit_owner -d aegisvault_audit"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -36,7 +41,8 @@ services:
       ASPNETCORE_ENVIRONMENT: CI
       ASPNETCORE_HTTP_PORTS: "5000"
       ConnectionStrings__AppDb: "Host=db-app;Port=5432;Database=aegisvault;Username=aegis;Password=ci_only_pw"
-      ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit;Password=ci_only_audit_pw"
+      ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_writer;Password=ci_only_audit_writer_pw"
+      ConnectionStrings__AuditReaderDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_reader;Password=ci_only_audit_reader_pw"
       Features__EmailEnabled: "false"          # <-- match your real config key (no SES in CI)
       Features__BlockExplorerEnabled: "false"  # <-- match your real config key (no Etherscan in CI)
     depends_on:

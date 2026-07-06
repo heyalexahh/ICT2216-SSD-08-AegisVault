@@ -284,18 +284,19 @@ function applyQuery(source: AdminUser[], query: AdminUserQuery = {}) {
 
 export const adminService = {
   async getAdminDashboard(): Promise<AdminDashboard> {
+    const sourceUsers = isTestEnv ? users : await fetchMappedUsers();
     const totals = {
-      totalUsers: users.length,
-      active: users.filter((user) => user.status === AccountStatus.Active).length,
-      locked: users.filter((user) => user.status === AccountStatus.Locked).length,
-      disabled: users.filter((user) => user.status === AccountStatus.Disabled).length,
-      passwordReset: users.filter((user) => user.status === AccountStatus.PasswordResetRequired).length,
-      needAttention: users.filter((user) => user.attentionReason).length,
+      totalUsers: sourceUsers.length,
+      active: sourceUsers.filter((user) => user.status === AccountStatus.Active).length,
+      locked: sourceUsers.filter((user) => user.status === AccountStatus.Locked).length,
+      disabled: sourceUsers.filter((user) => user.status === AccountStatus.Disabled).length,
+      passwordReset: sourceUsers.filter((user) => user.status === AccountStatus.PasswordResetRequired).length,
+      needAttention: sourceUsers.filter((user) => user.attentionReason).length,
     };
     return delay({
       totals,
-      attentionUsers: users.filter((user) => user.attentionReason).slice(0, 5),
-      recentActions: actions.slice(0, 4),
+      attentionUsers: sourceUsers.filter((user) => user.attentionReason).slice(0, 5),
+      recentActions: isTestEnv ? actions.slice(0, 4) : actions.filter((action) => sourceUsers.some((user) => action.maskedTargetUser === user.maskedEmail)).slice(0, 4),
       riskSummary: riskConfiguration,
     });
   },

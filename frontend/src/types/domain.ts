@@ -16,6 +16,7 @@ export enum RiskLevel {
   Low = "Low",
   Medium = "Medium",
   High = "High",
+  Critical = "Critical",
 }
 
 export enum SeverityLevel {
@@ -117,6 +118,7 @@ export interface WalletProfile {
 export interface TrustedRecipient {
   id: string;
   label: string;
+  address: string;
   maskedAddress: string;
   network: string;
   dateAdded: string;

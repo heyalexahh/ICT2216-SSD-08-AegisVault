@@ -12,6 +12,9 @@ RUN dotnet publish AegisVault.Api/AegisVault.Api.csproj -c Release -o /app /p:Us
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app .
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
+    && rm -rf /var/lib/apt/lists/*
 # Pre-create the Data Protection keys directory with app-user ownership so the named
 # volume mounted there inherits the right permissions on first mount.
 RUN mkdir -p /var/aegis/dp-keys && chown -R $APP_UID:$APP_UID /var/aegis

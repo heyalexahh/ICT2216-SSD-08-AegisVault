@@ -1,5 +1,97 @@
+using AegisVault.Api.Data.Interfaces.Audit;
+using AegisVault.Api.Data.UnitOfWork;
+using AegisVault.Api.Domain.Entities.Audit;
+using Microsoft.EntityFrameworkCore;
+
 namespace AegisVault.Api.Data.Mappers.Audit;
 
-public class AuditLogMapper
+public class AuditLogMapper : IAuditLogMapper
 {
+    private readonly AuditDbContext db;
+
+    public AuditLogMapper(AuditDbContext db)
+    {
+        this.db = db;
+    }
+
+    public Task<AuditLog?> GetTipAsync(CancellationToken cancellationToken)
+    {
+        return db.AuditLogs
+            .AsNoTracking()
+            .OrderByDescending(log => log.SequenceNo)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<AuditLog?> GetByIdAsync(Guid auditLogId, CancellationToken cancellationToken)
+    {
+        return db.AuditLogs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(log => log.AuditLogId == auditLogId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<AuditLog>> GetRangeAsync(long firstSequenceNo, long lastSequenceNo, CancellationToken cancellationToken)
+    {
+        return await db.AuditLogs
+            .AsNoTracking()
+            .Where(log => log.SequenceNo >= firstSequenceNo && log.SequenceNo <= lastSequenceNo)
+            .OrderBy(log => log.SequenceNo)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<PagedAuditLogResult> QueryAsync(AuditLogQuery query, CancellationToken cancellationToken)
+    {
+        var page = Math.Max(1, query.Page);
+        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+        IQueryable<AuditLog> auditLogs = db.AuditLogs.AsNoTracking();
+
+        if (query.From is not null)
+        {
+            auditLogs = auditLogs.Where(log => log.TimestampUtc >= query.From.Value);
+        }
+
+        if (query.To is not null)
+        {
+            auditLogs = auditLogs.Where(log => log.TimestampUtc <= query.To.Value);
+        }
+
+        if (query.ActorId is not null)
+        {
+            auditLogs = auditLogs.Where(log => log.ActorId == query.ActorId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.ActorRole))
+        {
+            auditLogs = auditLogs.Where(log => log.ActorRole == query.ActorRole);
+        }
+
+        if (query.EventType is not null)
+        {
+            auditLogs = auditLogs.Where(log => log.EventType == query.EventType.Value);
+        }
+
+        if (query.Severity is not null)
+        {
+            auditLogs = auditLogs.Where(log => log.Severity == query.Severity.Value);
+        }
+
+        if (query.TargetType is not null)
+        {
+            auditLogs = auditLogs.Where(log => log.TargetType == query.TargetType.Value);
+        }
+
+        var total = await auditLogs.CountAsync(cancellationToken);
+        var items = await auditLogs
+            .OrderByDescending(log => log.SequenceNo)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return new PagedAuditLogResult(items, total);
+    }
+
+    public async Task InsertAsync(AuditLog auditLog, CancellationToken cancellationToken)
+    {
+        db.AuditLogs.Add(auditLog);
+        await db.SaveChangesAsync(cancellationToken);
+    }
 }

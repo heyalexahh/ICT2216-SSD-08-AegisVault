@@ -1,9 +1,12 @@
 using AegisVault.Api.Data.UnitOfWork;
+using AegisVault.Api.Data.Interfaces.Audit;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Data.Mappers.Audit;
 using AegisVault.Api.Data.Mappers.App;
 using AegisVault.Api.Domain.Controls;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
-using AegisVault.Api.Domain.Services;
+using AegisVault.Api.Domain.Interfaces;
 using AegisVault.Api.Services.App;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
@@ -40,33 +43,55 @@ appDbDataSourceBuilder.MapEnum<RiskLevel>("users.risk_level");
 appDbDataSourceBuilder.MapEnum<ApprovalStatus>("users.approval_status");
 var appDbDataSource = appDbDataSourceBuilder.Build();
 
+var auditDbDataSourceBuilder = new NpgsqlDataSourceBuilder(builder.Configuration.GetConnectionString("AuditDb"));
+auditDbDataSourceBuilder.EnableUnmappedTypes();
+auditDbDataSourceBuilder.MapEnum<AuditEventType>("audit.event_type");
+auditDbDataSourceBuilder.MapEnum<AuditSeverity>("audit.severity");
+auditDbDataSourceBuilder.MapEnum<AuditTargetType>("audit.target_type");
+auditDbDataSourceBuilder.MapEnum<AuditExportFormat>("audit.export_format");
+auditDbDataSourceBuilder.MapEnum<AuditExportStatus>("audit.export_status");
+auditDbDataSourceBuilder.MapEnum<AuditVerificationResult>("audit.verification_result");
+var auditDbDataSource = auditDbDataSourceBuilder.Build();
+
+// EF-level MapEnum takes the schema as a separate argument. Embedding it in the name
+// ("audit.event_type") makes EF quote the whole string as a single identifier when it
+// emits SQL casts for inline enum constants, which fails with 42704 "type does not exist".
+// (The NpgsqlDataSourceBuilder.MapEnum calls above are core Npgsql, where dotted names are correct.)
 builder.Services.AddDbContext<AuditDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("AuditDb")));
+    options.UseNpgsql(auditDbDataSource, npgsqlOptions =>
+    {
+        npgsqlOptions.MapEnum<AuditEventType>("event_type", "audit");
+        npgsqlOptions.MapEnum<AuditSeverity>("severity", "audit");
+        npgsqlOptions.MapEnum<AuditTargetType>("target_type", "audit");
+        npgsqlOptions.MapEnum<AuditExportFormat>("export_format", "audit");
+        npgsqlOptions.MapEnum<AuditExportStatus>("export_status", "audit");
+        npgsqlOptions.MapEnum<AuditVerificationResult>("verification_result", "audit");
+    }));
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(appDbDataSource, npgsqlOptions =>
     {
-        npgsqlOptions.MapEnum<UserRole>("users.user_role");
-        npgsqlOptions.MapEnum<AccountStatus>("users.account_status");
-        npgsqlOptions.MapEnum<ClientType>("users.client_type");
-        npgsqlOptions.MapEnum<RecoveryCodeType>("users.recovery_code_type");
-        npgsqlOptions.MapEnum<ReauthPurpose>("users.reauth_purpose");
-        npgsqlOptions.MapEnum<SeverityLevel>("users.severity_level");
-        npgsqlOptions.MapEnum<ChallengeStatus>("users.challenge_status");
-        npgsqlOptions.MapEnum<NotificationEventType>("users.notification_event_type");
-        npgsqlOptions.MapEnum<NotificationChannel>("users.notification_channel");
-        npgsqlOptions.MapEnum<DeliveryStatus>("users.delivery_status");
-        npgsqlOptions.MapEnum<ScopeType>("users.scope_type");
-        npgsqlOptions.MapEnum<ActionType>("users.action_type");
-        npgsqlOptions.MapEnum<RiskParameterDataType>("users.risk_parameter_data_type");
-        npgsqlOptions.MapEnum<NetworkType>("users.network_type");
-        npgsqlOptions.MapEnum<RecipientStatus>("users.recipient_status");
-        npgsqlOptions.MapEnum<WalletOwnershipStatus>("users.wallet_ownership_status");
-        npgsqlOptions.MapEnum<ImportStatus>("users.import_status");
-        npgsqlOptions.MapEnum<TransactionSourceType>("users.transaction_source_type");
-        npgsqlOptions.MapEnum<TransactionStatus>("users.transaction_status");
-        npgsqlOptions.MapEnum<RiskLevel>("users.risk_level");
-        npgsqlOptions.MapEnum<ApprovalStatus>("users.approval_status");
+        npgsqlOptions.MapEnum<UserRole>("user_role", "users");
+        npgsqlOptions.MapEnum<AccountStatus>("account_status", "users");
+        npgsqlOptions.MapEnum<ClientType>("client_type", "users");
+        npgsqlOptions.MapEnum<RecoveryCodeType>("recovery_code_type", "users");
+        npgsqlOptions.MapEnum<ReauthPurpose>("reauth_purpose", "users");
+        npgsqlOptions.MapEnum<SeverityLevel>("severity_level", "users");
+        npgsqlOptions.MapEnum<ChallengeStatus>("challenge_status", "users");
+        npgsqlOptions.MapEnum<NotificationEventType>("notification_event_type", "users");
+        npgsqlOptions.MapEnum<NotificationChannel>("notification_channel", "users");
+        npgsqlOptions.MapEnum<DeliveryStatus>("delivery_status", "users");
+        npgsqlOptions.MapEnum<ScopeType>("scope_type", "users");
+        npgsqlOptions.MapEnum<ActionType>("action_type", "users");
+        npgsqlOptions.MapEnum<RiskParameterDataType>("risk_parameter_data_type", "users");
+        npgsqlOptions.MapEnum<NetworkType>("network_type", "users");
+        npgsqlOptions.MapEnum<RecipientStatus>("recipient_status", "users");
+        npgsqlOptions.MapEnum<WalletOwnershipStatus>("wallet_ownership_status", "users");
+        npgsqlOptions.MapEnum<ImportStatus>("import_status", "users");
+        npgsqlOptions.MapEnum<TransactionSourceType>("transaction_source_type", "users");
+        npgsqlOptions.MapEnum<TransactionStatus>("transaction_status", "users");
+        npgsqlOptions.MapEnum<RiskLevel>("risk_level", "users");
+        npgsqlOptions.MapEnum<ApprovalStatus>("approval_status", "users");
     }));
 
 // Data Protection is required by AuthenticationControl to encrypt TOTP secrets.
@@ -78,9 +103,29 @@ builder.Services.AddDataProtection()
     .SetApplicationName("AegisVault");
 
 // Risk-parameter services (existing).
+builder.Services.AddScoped<SystemRiskParametersControl>();
 builder.Services.AddScoped<UserRiskThresholdsControl>();
-builder.Services.AddScoped<ISystemRiskParametersMapper, SystemRiskParametersMapper>();
-builder.Services.AddScoped<IUserRiskThresholdMapper, UserRiskThresholdMapper>();
+builder.Services.AddScoped<iSystemRiskParametersReadMapper, SystemRiskParametersMapper>();
+builder.Services.AddScoped<iSystemRiskParametersWriteMapper, SystemRiskParametersMapper>();
+builder.Services.AddScoped<iUserRiskThresholdReadMapper, UserRiskThresholdMapper>();
+builder.Services.AddScoped<iUserRiskThresholdWriteMapper, UserRiskThresholdMapper>();
+
+// Transaction submission, risk evaluation, and approval services.
+builder.Services.AddScoped<TransactionControl>();
+builder.Services.AddScoped<TransactionApprovalsControl>();
+builder.Services.AddScoped<RiskEvaluationControl>();
+builder.Services.AddScoped<ITransactionRecordMapper, TransactionRecordMapper>();
+builder.Services.AddScoped<iRiskEvaluationReadMapper, RiskEvaluationMapper>();
+builder.Services.AddScoped<iRiskEvaluationWriteMapper, RiskEvaluationMapper>();
+builder.Services.AddScoped<ITransactionApprovalMapper, TransactionApprovalMapper>();
+
+// Audit and notification services.
+builder.Services.AddScoped<IAuditLogMapper, AuditLogMapper>();
+builder.Services.AddScoped<IAuditAnchorMapper, AuditAnchorMapper>();
+builder.Services.AddScoped<IAuditExportMapper, AuditExportMapper>();
+builder.Services.AddScoped<IAuditVerificationMapper, AuditVerificationMapper>();
+builder.Services.AddScoped<INotificationMapper, NotificationMapper>();
+builder.Services.AddScoped<INotificationSender, NotificationControl>();
 
 // Function 3 - Wallet & Trusted Recipient management (UC-04, UC-05).
 builder.Services.AddScoped<IWalletProfileMapper, WalletProfileMapper>();
@@ -98,6 +143,7 @@ builder.Services.AddScoped<AccountRecoveryControl>();
 builder.Services.AddScoped<UserAccountControl>();
 builder.Services.AddScoped<UserSessionControl>();
 builder.Services.AddScoped<ReauthenticationControl>();
+builder.Services.AddScoped<iReauthentication, AuthenticatorAdapter>();
 
 // Admin account management (FR-6.1 / FR-6.2).
 builder.Services.AddScoped<AdminUserManagementControl>();
