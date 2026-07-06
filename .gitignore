@@ -1,11 +1,6 @@
-# env / secrets (GSR-3.2)
+# env / secrets
 .env
-.env.*
-!.env.example
 *.pem
-*.key
-*.crt
-nginx/certs/
 deploy_key
 
 # .NET

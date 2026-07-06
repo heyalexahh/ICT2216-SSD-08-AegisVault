@@ -8,10 +8,10 @@ namespace AegisVault.Api.Services.App
 {
     public class UserAccountControl
     {
-        private readonly iUserAccountMapper _userAccountMapper;
+        private readonly IUserAccountMapper _userAccountMapper;
         // private readonly IAuditLog _auditLog; // To be injected later
 
-        public UserAccountControl(iUserAccountMapper userAccountMapper /*, IAuditLog auditLog */)
+        public UserAccountControl(IUserAccountMapper userAccountMapper /*, IAuditLog auditLog */)
         {
             _userAccountMapper = userAccountMapper;
             // _auditLog = auditLog;
@@ -20,22 +20,24 @@ namespace AegisVault.Api.Services.App
         // UML: CreateUserAccount()
         public async Task<UserAccount> CreateUserAccountAsync(string email, string displayName, string password)
         {
+            // 1. Check if user with this email already exists
             var existingUser = await _userAccountMapper.FindByUsernameAsync(email);
             if (existingUser != null)
             {
                 throw new InvalidOperationException("A user with this email already exists.");
             }
 
-            string passwordHash = BCrypt.Net.BCrypt.HashPassword(password, AuthenticationControl.BcryptWorkFactor);
+            // 2. Hash the password securely using BCrypt
+            string passwordHash = BCrypt.Net.BCrypt.HashPassword(password);
 
+            // 3. Create the UserAccount and associated UserCredentials
             var userAccount = new UserAccount
             {
                 UserId = Guid.NewGuid(),
                 Email = email,
                 DisplayName = displayName,
                 Role = UserRole.USER,
-                // SFR-1.4: stays PENDING_VERIFICATION until VerifyTotpAsync proves a TOTP code
-                AccountStatus = AccountStatus.PENDING_VERIFICATION,
+                AccountStatus = AccountStatus.ACTIVE,
                 CreatedAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow,
                 LastLoginAt = null,
@@ -62,17 +64,19 @@ namespace AegisVault.Api.Services.App
             return userAccount;
         }
 
+        // Retrieve a user's profile details using their Email
         public async Task<UserAccount?> GetUserProfileAsync(string email)
         {
             return await _userAccountMapper.FindByUsernameAsync(email);
         }
 
-        // id-based lookup for authenticated endpoints
+        // Retrieve a user's profile details using their UserId (used by authenticated endpoints).
         public async Task<UserAccount?> GetUserProfileByIdAsync(Guid userId)
         {
             return await _userAccountMapper.FindByIdAsync(userId);
         }
 
+        // Update basic profile information using the current email to find the user
         public async Task<bool> UpdateProfileAsync(string currentEmail, string? newEmail, string? newDisplayName)
         {
             var user = await _userAccountMapper.FindByUsernameAsync(currentEmail);
@@ -80,6 +84,7 @@ namespace AegisVault.Api.Services.App
 
             if (!string.IsNullOrWhiteSpace(newEmail))
             {
+                // Ensure the new email isn't taken by another user
                 var existingUser = await _userAccountMapper.FindByUsernameAsync(newEmail);
                 if (existingUser != null && existingUser.Email != currentEmail)
                 {
@@ -97,7 +102,7 @@ namespace AegisVault.Api.Services.App
             return await _userAccountMapper.UpdateAsync(user);
         }
 
-        // admin only: lock/disable/activate
+        // Admin function: Update the account status (Lock, Disable, Activate)
         public async Task<bool> UpdateAccountStatusAsync(string email, AccountStatus newStatus)
         {
             var user = await _userAccountMapper.FindByUsernameAsync(email);
@@ -108,7 +113,7 @@ namespace AegisVault.Api.Services.App
             return await _userAccountMapper.UpdateAsync(user);
         }
 
-        // called by AuthenticationControl on successful login
+        // Helper called by AuthenticationControl upon a successful login
         public async Task UpdateLastLoginAsync(string email)
         {
             var user = await _userAccountMapper.FindByUsernameAsync(email);

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class WalletProfileMapper : iWalletProfileMapper
+public class WalletProfileMapper : IWalletProfileMapper
 {
     private readonly AppDbContext db;
 

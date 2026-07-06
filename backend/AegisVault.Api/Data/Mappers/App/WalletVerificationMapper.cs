@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class WalletVerificationMapper : iWalletVerificationMapper
+public class WalletVerificationMapper : IWalletVerificationMapper
 {
     private readonly AppDbContext db;
 
@@ -22,7 +22,8 @@ public class WalletVerificationMapper : iWalletVerificationMapper
 
     public async Task<WalletVerificationChallenge?> GetLatestPendingAsync(Guid walletProfileId, CancellationToken cancellationToken)
     {
-        // filter the enum status in memory, EF botches the cast in SQL ("users.challenge_status")
+        // Filter the enum status in memory: EF mistranslates enum comparisons in a
+        // SQL WHERE clause into a malformed type cast ("users.challenge_status").
         var challenges = await db.WalletVerificationChallenges
             .Where(challenge => challenge.WalletProfileId == walletProfileId)
             .OrderByDescending(challenge => challenge.IssuedAt)

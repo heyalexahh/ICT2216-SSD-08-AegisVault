@@ -1,73 +1,20 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock3, Copy, Edit3, ExternalLink, Eye, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
-import { OtpInput } from "../../../components/auth/OtpInput";
+import { ArrowRight, ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Copy, Edit3, ExternalLink, Eye, EyeOff, Filter, Globe2, Grid2X2, Info, List, LockKeyhole, Plus, Power, RotateCcw, Save, Search, Send, Settings, Shield, ShieldAlert, Smartphone, Trash2, TriangleAlert, UserRound, WalletCards, X } from "lucide-react";
 import { EmptyState, ErrorState, LoadingSkeleton, Toast } from "../../../components/common/Feedback";
-import { StaggeredCards } from "../../../components/common/Motion";
 import { PageSection } from "../../../components/common/SkeletonPrimitives";
 import { recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse, type WalletVerificationResult } from "../../../services/appServices";
 import { NotificationCategory, RiskLevel, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
 import { StatusBadge } from "../../../components/common/StatusBadge";
-import { notificationService } from "../../../services/appServices";
-import { settingsService, type AccountProfile, type ActiveSession, type PrivacySettings, type TotpSetupPayload } from "../../../services/settingsService";
+import type { PrivacySettings } from "../../../services/settingsService";
 import { useAuth } from "../../../state/useAuth";
-
-type ActivityMode = "count" | "amount";
-
-function parseDashboardAmount(amount: string): number {
-  const parsed = Number.parseFloat(amount.replace(/[^\d.-]/g, ""));
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function parseDashboardDate(date: string): Date | null {
-  const parsed = new Date(date);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-function startOfDay(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-function formatDailyActivityLabel(date: Date) {
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-}
-
-function formatActivityAxisValue(value: number, mode: ActivityMode) {
-  if (mode === "count") return String(Math.round(value));
-  return value >= 1000 ? `$${Math.round(value / 1000)}k` : `$${Math.round(value)}`;
-}
-
-function buildDailyActivity(transactions: TransactionRecord[], mode: ActivityMode) {
-  const today = startOfDay(new Date());
-  return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(today);
-    date.setDate(today.getDate() - (6 - index));
-    const key = date.toDateString();
-    const dailyTransactions = transactions.filter((transaction) => {
-      const parsed = parseDashboardDate(transaction.date);
-      return parsed ? startOfDay(parsed).toDateString() === key : false;
-    });
-    const value = mode === "count"
-      ? dailyTransactions.length
-      : dailyTransactions.reduce((total, transaction) => total + parseDashboardAmount(transaction.amount), 0);
-
-    return {
-      key,
-      label: formatDailyActivityLabel(date),
-      value,
-    };
-  });
-}
 
 export function UserDashboardPage() {
   const [data, setData] = useState<Awaited<ReturnType<typeof userDashboardService.getDashboard>> | null>(null);
-  const [activityMode, setActivityMode] = useState<ActivityMode>("count");
   useEffect(() => { void userDashboardService.getDashboard().then(setData); }, []);
   if (!data) return <LoadingSkeleton rows={6} />;
-  const spentThisMonth = data.metrics.spentThisMonth.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  const dailyActivity = buildDailyActivity(data.transactions, activityMode);
-  const maxDailyActivity = Math.max(...dailyActivity.map((day) => day.value), 1);
-  const activityAxis = [maxDailyActivity, maxDailyActivity * (2 / 3), maxDailyActivity * (1 / 3), 0];
+  const primaryWallet = data.wallets[0];
+  const pendingApprovals = data.transactions.filter((transaction) => transaction.approvalStatus === "Needs Approval" || transaction.approvalStatus === "Pending").length;
 
   return (
     <div className="user-dashboard-page">
@@ -77,39 +24,39 @@ export function UserDashboardPage() {
           <h2>Dashboard</h2>
         </div>
 
-        <StaggeredCards className="user-metric-grid">
-          <DashboardMetricCard title="Transactions This Month" value={String(data.metrics.monthTransactions)} detail="From backend records" tone="green" />
+        <div className="user-metric-grid">
+          <DashboardMetricCard title="Transactions This Month" value={String(data.metrics.monthTransactions)} detail="4 from last month" tone="green" />
           <DashboardMetricCard title="Pending High-Risk Reviews" value={String(data.metrics.pendingHighRisk)} detail="Require re-auth" tone="pink" />
-          <DashboardMetricCard title="Active Wallets" value={String(data.metrics.activeWallets)} detail={`Across ${data.metrics.activeNetworks} network${data.metrics.activeNetworks === 1 ? "" : "s"}`} tone="blue" srLabel="Active Wallet Profiles" />
-        </StaggeredCards>
+          <DashboardMetricCard title="Active Wallets" value={String(data.metrics.activeWallets)} detail="Across 4 networks" tone="blue" srLabel="Active Wallet Profiles" />
+        </div>
 
         <div className="user-chart-grid">
           <section className="panel user-activity-card" aria-labelledby="transaction-activity-title">
             <div className="dashboard-panel-head">
               <div>
                 <h3 id="transaction-activity-title">Transaction Activity</h3>
-                <p>Daily transactions by date</p>
+                <p>Approvals vs. high-risk - 2026</p>
               </div>
-              <div className="activity-mode-toggle" aria-label="Transaction activity metric">
-                <button className={activityMode === "count" ? "active" : ""} type="button" onClick={() => setActivityMode("count")}>Transfers/day</button>
-                <button className={activityMode === "amount" ? "active" : ""} type="button" onClick={() => setActivityMode("amount")}>$/day</button>
-              </div>
+              <span className="dashboard-chip pink">Monthly</span>
             </div>
-            <div className="activity-chart" aria-label="Daily transaction activity">
-              <div className="activity-axis">
-                {activityAxis.map((value) => <span key={value}>{formatActivityAxisValue(value, activityMode)}</span>)}
-              </div>
-              {dailyActivity.map((day, index) => {
-                const height = day.value === 0 ? 0 : Math.max((day.value / maxDailyActivity) * 132, 8);
-                return (
-                <div className="activity-month" key={day.key}>
-                  <span style={{ height: `${height}px`, "--bar-index": index } as CSSProperties} title={`${day.label}: ${formatActivityAxisValue(day.value, activityMode)}`} />
-                  <b>{day.label}</b>
+            <div className="activity-chart" aria-label="Monthly transaction activity">
+              <div className="activity-axis"><span>28</span><span>21</span><span>14</span><span>7</span><span>0</span></div>
+              {[
+                ["Jan", 50],
+                ["Feb", 74],
+                ["Mar", 45],
+                ["Apr", 92],
+                ["May", 120],
+                ["Jun", 88],
+                ["Jul", 70],
+              ].map(([month, height]) => (
+                <div className="activity-month" key={month}>
+                  <span style={{ height: `${height}px` }} />
+                  <b>{month}</b>
                 </div>
-                );
-              })}
+              ))}
             </div>
-            <div className="chart-legend"><span><i className="pink-dot" />{activityMode === "count" ? "Transfers per day" : "Amount per day"}</span></div>
+            <div className="chart-legend"><span><i className="green-dot" />Approved</span><span><i className="pink-dot" />High Risk</span></div>
           </section>
 
           <section className="panel risk-distribution-card" aria-labelledby="risk-distribution-title">
@@ -161,13 +108,35 @@ export function UserDashboardPage() {
       </section>
 
       <aside className="dashboard-rail">
+        <section className="quick-submit-panel" aria-labelledby="quick-submit-title">
+          <div className="dashboard-panel-head">
+            <h3 id="quick-submit-title">Quick Submit</h3>
+            <span className="rail-icon"><Send size={18} /></span>
+          </div>
+          <div className="wallet-highlight">
+            <span>Source Wallet</span>
+            <strong>{primaryWallet.label}</strong>
+            <small>{primaryWallet.maskedAddress}</small>
+          </div>
+          <label>Wallet<input /></label>
+          <label>Recipient Address<input placeholder="0x... or bc1q..." /></label>
+          <label>Amount<input placeholder="0.00" inputMode="decimal" /></label>
+          <Link className="rail-submit-button" to="/app/transactions/submit">Submit</Link>
+        </section>
+
         <section className="rail-spend-panel" aria-labelledby="spent-this-month">
           <div>
             <span id="spent-this-month">Spent This Month</span>
-            <strong>{spentThisMonth} <small>USD</small></strong>
+            <strong>22,450 <small>USD</small></strong>
           </div>
           <span className="rail-icon"><ArrowUpRight size={18} /></span>
           <div className="rail-sparkline green" aria-hidden="true" />
+        </section>
+
+        <section className="pending-card" aria-labelledby="pending-approvals-title">
+          <h3 id="pending-approvals-title"><TriangleAlert size={18} /> {pendingApprovals + 1} Pending Approvals</h3>
+          <p>High-risk transactions await re-authentication before they can be recorded.</p>
+          <Link to="/app/transactions/submit">Review Now</Link>
         </section>
 
         <section className="recent-security-card" aria-labelledby="recent-security-title">
@@ -199,12 +168,12 @@ function DashboardMetricCard({ title, value, detail, tone, srLabel }: { title: s
 }
 
 function DashboardRiskBadge({ risk }: { risk: RiskLevel }) {
-  const className = risk === RiskLevel.Critical ? "critical" : risk === RiskLevel.High ? "high" : risk === RiskLevel.Medium ? "medium" : "low";
+  const className = risk === RiskLevel.High ? "high" : risk === RiskLevel.Medium ? "medium" : "low";
   return <span className={`dashboard-badge ${className}`}>{risk === RiskLevel.Low ? "Low Risk" : risk}</span>;
 }
 
 function DashboardStatusBadge({ status }: { status: TransactionRecord["approvalStatus"] }) {
-  const className = status === "Needs Approval" || status === "Cancelled" ? "danger" : status === "Pending" ? "warning" : "success";
+  const className = status === "Needs Approval" ? "danger" : status === "Pending" ? "warning" : "success";
   return <span className={`dashboard-badge ${className}`}>{status}</span>;
 }
 
@@ -516,8 +485,8 @@ function WalletVerificationPanel({ walletId, verificationStatus, isActive, onVer
             <code>{message}</code>
           </div>
         )}
-        {status === "success" && <p className="alert success" role="status">Ownership verified. This wallet is now marked Verified.</p>}
-        {status === "failed" && result && <p className="alert" role="status">The signing address did not match this wallet. This challenge failed, the wallet is still {result.ownershipStatus.toLowerCase()}. Regenerate a challenge and sign with this wallet's own account to try again.</p>}
+        {status === "success" && <p className="alert success" role="status">Ownership verified — this wallet is now marked Verified.</p>}
+        {status === "failed" && result && <p className="alert" role="status">The signing address did not match this wallet. This challenge failed — the wallet is still {result.ownershipStatus.toLowerCase()}. Regenerate a challenge and sign with this wallet's own account to try again.</p>}
         {error && <p className="alert" role="alert">{error}</p>}
         {!isActive && <p className="muted" role="note">Ownership verification is disabled for a deactivated wallet.</p>}
         <div className="risk-actions">
@@ -645,86 +614,92 @@ function RecipientModal({ state, onClose, onSaved }: { state: RecipientModalStat
   );
 }
 
-type SubmitStep = "details" | "review" | "submitting" | "result" | "submitted";
+type SubmitStep = "details" | "review" | "result" | "submitted";
 type RecipientMode = "custom" | "trusted";
-const createEmptyOtp = () => ["", "", "", "", "", ""];
-
-// backend NetworkType enum only has these two testnets
-const BACKEND_NETWORKS: { value: string; label: string }[] = [
-  { value: "SEPOLIA", label: "Ethereum Sepolia" },
-  { value: "HOLESKY", label: "Ethereum Holesky" },
-];
+type RiskOutcome = "low" | "medium" | "high";
 
 interface TransactionDraft {
-  sourceWalletId: string;
-  sourceWalletLabel: string;
+  sourceWallet: string;
   recipientMode: RecipientMode;
   recipientAddress: string;
-  trustedRecipientId: string;
+  trustedRecipient: string;
   amount: string;
+  asset: string;
   network: string;
   timestamp: string;
+  transactionHash: string;
   note: string;
 }
 
-interface PendingReauthentication {
-  record: TransactionRecord;
-  challengeId: string;
-}
-
-function currentLocalDateTimeInputValue() {
-  const now = new Date();
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
-function createInitialTransactionDraft(): TransactionDraft {
-  return {
-    sourceWalletId: "",
-    sourceWalletLabel: "",
-    recipientMode: "custom",
-    recipientAddress: "",
-    trustedRecipientId: "",
-    amount: "",
-    network: "SEPOLIA",
-    timestamp: currentLocalDateTimeInputValue(),
-    note: "",
-  };
-}
+const initialTransactionDraft: TransactionDraft = {
+  sourceWallet: "Ledger Main",
+  recipientMode: "custom",
+  recipientAddress: "asd2134",
+  trustedRecipient: "Treasury Cold Wallet",
+  amount: "1234",
+  asset: "ETH",
+  network: "Ethereum",
+  timestamp: "2026-06-27T07:09",
+  transactionHash: "2134",
+  note: "2134",
+};
 
 const submitSteps = [
   { id: "details", label: "Details" },
   { id: "review", label: "Review" },
-  { id: "submitted", label: "Result" },
+  { id: "risk", label: "Risk Eval" },
+  { id: "result", label: "Result" },
 ] as const;
 
-function selectedRecipient(draft: TransactionDraft, recipients: TrustedRecipient[]) {
-  return recipients.find((recipient) => recipient.id === draft.trustedRecipientId);
+function deriveRiskOutcome(draft: TransactionDraft): RiskOutcome {
+  const amount = Number.parseFloat(draft.amount.replace(/,/g, ""));
+  if (amount >= 10000) return "high";
+  if (amount >= 1000) return "medium";
+  return "low";
 }
 
-function recipientAddressForSubmission(draft: TransactionDraft, recipients: TrustedRecipient[]) {
-  return draft.recipientMode === "trusted"
-    ? selectedRecipient(draft, recipients)?.address ?? ""
-    : draft.recipientAddress.trim();
+function riskScoreFor(outcome: RiskOutcome) {
+  if (outcome === "high") return 91;
+  if (outcome === "medium") return 64;
+  return 18;
 }
 
-function normalizeAmountInput(value: string) {
-  const cleaned = value.replace(/[^\d.]/g, "");
-  const [whole, ...decimalParts] = cleaned.split(".");
-  return decimalParts.length === 0 ? whole : `${whole}.${decimalParts.join("")}`;
+function formatRecipient(draft: TransactionDraft) {
+  return draft.recipientMode === "trusted" ? draft.trustedRecipient : draft.recipientAddress;
 }
 
-function formatRecipient(draft: TransactionDraft, recipients: TrustedRecipient[]) {
-  if (draft.recipientMode === "trusted") {
-    const recipient = selectedRecipient(draft, recipients);
-    return recipient ? `${recipient.label} (${recipient.maskedAddress})` : "";
+function getRiskResultCopy(outcome: RiskOutcome) {
+  if (outcome === "high") {
+    return {
+      title: "High Risk Classification",
+      message: "Transaction exceeds high-value threshold. Re-authentication required.",
+      factors: ["Transaction value exceeds high-risk threshold (10,000 USD equivalent)", "Recipient not in trusted list", "Similar high-value activity detected this week"],
+      action: "Approve with Re-Auth",
+      icon: ShieldAlert,
+    };
   }
 
-  return draft.recipientAddress;
+  if (outcome === "medium") {
+    return {
+      title: "Medium Risk Classification",
+      message: "Elevated transaction value detected.",
+      factors: ["Transaction value exceeds standard threshold (1,000 USD equivalent)", "Recipient address format is valid"],
+      action: "Acknowledge & Confirm",
+      icon: TriangleAlert,
+    };
+  }
+
+  return {
+    title: "Low Risk Classification",
+    message: "Transaction matches expected patterns.",
+    factors: ["Amount within normal range", "Trusted recipient", "Known network"],
+    action: "Confirm Record",
+    icon: Check,
+  };
 }
 
 function SubmitProgress({ step }: { step: SubmitStep }) {
-  const activeIndex = step === "details" ? 0 : step === "review" || step === "submitting" ? 1 : 2;
+  const activeIndex = step === "details" ? 0 : step === "review" ? 1 : 3;
   return (
     <div className="submit-progress" aria-label="Transaction submission progress">
       {submitSteps.map((item, index) => {
@@ -744,137 +719,20 @@ function SubmitProgress({ step }: { step: SubmitStep }) {
 
 export function SubmitTransactionPage() {
   const [step, setStep] = useState<SubmitStep>("details");
-  const [draft, setDraft] = useState<TransactionDraft>(createInitialTransactionDraft);
-  const [wallets, setWallets] = useState<WalletProfile[]>([]);
-  const [trustedRecipients, setTrustedRecipients] = useState<TrustedRecipient[]>([]);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitted, setSubmitted] = useState<TransactionRecord | null>(null);
-  const [pendingReauth, setPendingReauth] = useState<PendingReauthentication | null>(null);
-  const [authenticatorCode, setAuthenticatorCode] = useState(createEmptyOtp);
-  const [reauthPassword, setReauthPassword] = useState("");
-  const [reauthenticating, setReauthenticating] = useState(false);
-  const authenticatorCodeValue = authenticatorCode.join("");
+  const [draft, setDraft] = useState<TransactionDraft>(initialTransactionDraft);
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const outcome = deriveRiskOutcome(draft);
 
-  useEffect(() => {
-    void walletService.getWallets().then((loaded) => {
-      setWallets(loaded);
-      if (loaded[0]) {
-        setDraft((current) => ({ ...current, sourceWalletId: loaded[0].id, sourceWalletLabel: loaded[0].label }));
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    void recipientService.getRecipients().then((loaded) => {
-      setTrustedRecipients(loaded);
-      if (loaded[0]) {
-        setDraft((current) => ({ ...current, trustedRecipientId: current.trustedRecipientId || loaded[0].id }));
-      }
-    });
-  }, []);
-
-  function updateDraft<K extends keyof TransactionDraft>(field: K, value: TransactionDraft[K]) {
+  function updateDraft(field: keyof TransactionDraft, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
   }
 
   function resetFlow() {
-    setDraft((current) => ({
-      ...createInitialTransactionDraft(),
-      sourceWalletId: current.sourceWalletId,
-      sourceWalletLabel: current.sourceWalletLabel,
-      trustedRecipientId: current.trustedRecipientId || trustedRecipients[0]?.id || "",
-    }));
-    setSubmitError(null);
-    setSubmitted(null);
-    setPendingReauth(null);
-    setAuthenticatorCode(createEmptyOtp());
-    setReauthenticating(false);
+    setDraft(initialTransactionDraft);
+    setReauthOpen(false);
+    setShowPassword(false);
     setStep("details");
-  }
-
-  async function handleConfirmSubmission() {
-    setSubmitError(null);
-    setStep("submitting");
-    try {
-      const submission = await transactionService.submitTransaction({
-        walletProfileId: draft.sourceWalletId,
-        amount: Number.parseFloat(draft.amount.replace(/,/g, "")),
-        networkType: draft.network,
-        recipientAddress: recipientAddressForSubmission(draft, trustedRecipients),
-        transactionTimestamp: new Date(draft.timestamp).toISOString(),
-      });
-
-      if (submission.pendingReauthChallengeId) {
-        setSubmitted(submission.record);
-        setPendingReauth({
-          record: submission.record,
-          challengeId: submission.pendingReauthChallengeId,
-        });
-        setAuthenticatorCode(createEmptyOtp());
-        setStep("review");
-        return;
-      }
-
-      setSubmitted(submission.record);
-      setStep("submitted");
-    } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "Failed to submit transaction.");
-      setStep("review");
-    }
-  }
-
-  async function handleCompleteReauthentication() {
-    if (!pendingReauth || authenticatorCodeValue.length !== 6 || !reauthPassword || reauthenticating) return;
-
-    setSubmitError(null);
-    setReauthenticating(true);
-    try {
-      await transactionService.approveTransaction(pendingReauth.record.id, {
-        reauthChallengeId: pendingReauth.challengeId,
-        password: reauthPassword,
-        authenticatorCode: authenticatorCodeValue,
-        remarks: draft.note || undefined,
-      });
-      setSubmitted({ ...pendingReauth.record, approvalStatus: "Successful" });
-      setPendingReauth(null);
-      setAuthenticatorCode(createEmptyOtp());
-      setReauthPassword("");
-      setStep("submitted");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Reauthentication failed.";
-      if (message === "Reauthentication failed." && pendingReauth) {
-        setSubmitted({ ...pendingReauth.record, approvalStatus: "Cancelled" });
-        setPendingReauth(null);
-        setAuthenticatorCode(createEmptyOtp());
-        setStep("submitted");
-        return;
-      }
-
-      setSubmitError(message);
-    } finally {
-      setReauthenticating(false);
-    }
-  }
-
-  async function handleCancelReauthentication() {
-    if (!pendingReauth || reauthenticating) return;
-
-    setSubmitError(null);
-    setReauthenticating(true);
-    try {
-      await transactionService.rejectTransaction(pendingReauth.record.id, {
-        reauthChallengeId: pendingReauth.challengeId,
-        remarks: "Reauthentication cancelled.",
-      });
-      setSubmitted({ ...pendingReauth.record, approvalStatus: "Cancelled" });
-      setPendingReauth(null);
-      setAuthenticatorCode(createEmptyOtp());
-      setStep("submitted");
-    } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "Unable to reject transaction.");
-    } finally {
-      setReauthenticating(false);
-    }
   }
 
   return (
@@ -888,16 +746,10 @@ export function SubmitTransactionPage() {
             <form className="submit-card submit-form" onSubmit={(event) => { event.preventDefault(); setStep("review"); }}>
               <label className="submit-field submit-field-full">
                 <span>Source Wallet</span>
-                <select
-                  value={draft.sourceWalletId}
-                  onChange={(event) => {
-                    const wallet = wallets.find((w) => w.id === event.target.value);
-                    setDraft((current) => ({ ...current, sourceWalletId: event.target.value, sourceWalletLabel: wallet?.label ?? "" }));
-                  }}
-                >
-                  {wallets.map((wallet) => (
-                    <option key={wallet.id} value={wallet.id}>{wallet.label}</option>
-                  ))}
+                <select value={draft.sourceWallet} onChange={(event) => updateDraft("sourceWallet", event.target.value)}>
+                  <option>Ledger Main</option>
+                  <option>Operations Wallet</option>
+                  <option>Treasury Cold Wallet</option>
                 </select>
               </label>
 
@@ -905,41 +757,37 @@ export function SubmitTransactionPage() {
                 <span>Recipient Address</span>
                 <div className="submit-segmented" aria-label="Recipient type">
                   <button className={draft.recipientMode === "custom" ? "active" : ""} type="button" onClick={() => setDraft((current) => ({ ...current, recipientMode: "custom" }))}>Custom Address</button>
-                  <button
-                    className={draft.recipientMode === "trusted" ? "active" : ""}
-                    type="button"
-                    onClick={() => setDraft((current) => ({
-                      ...current,
-                      recipientMode: "trusted",
-                      trustedRecipientId: current.trustedRecipientId || trustedRecipients[0]?.id || "",
-                    }))}
-                  >
-                    Trusted Recipient
-                  </button>
+                  <button className={draft.recipientMode === "trusted" ? "active" : ""} type="button" onClick={() => setDraft((current) => ({ ...current, recipientMode: "trusted" }))}>Trusted Recipient</button>
                 </div>
                 {draft.recipientMode === "custom" ? (
                   <input value={draft.recipientAddress} onChange={(event) => updateDraft("recipientAddress", event.target.value)} placeholder="0x... or bc1q..." />
-                ) : trustedRecipients.length === 0 ? (
-                  <p className="muted">No trusted recipients yet.</p>
                 ) : (
-                  <select value={draft.trustedRecipientId} onChange={(event) => updateDraft("trustedRecipientId", event.target.value)}>
-                    {trustedRecipients.map((recipient) => (
-                      <option key={recipient.id} value={recipient.id}>{recipient.label} - {recipient.maskedAddress}</option>
-                    ))}
+                  <select value={draft.trustedRecipient} onChange={(event) => updateDraft("trustedRecipient", event.target.value)}>
+                    <option>Treasury Cold Wallet</option>
+                    <option>Operations Wallet</option>
+                    <option>Payroll Wallet</option>
                   </select>
                 )}
               </div>
 
               <label className="submit-field">
                 <span>Amount</span>
-                <input value={draft.amount} onChange={(event) => updateDraft("amount", normalizeAmountInput(event.target.value))} placeholder="0.00" inputMode="decimal" />
+                <input value={draft.amount} onChange={(event) => updateDraft("amount", event.target.value)} placeholder="0.00" inputMode="decimal" />
+              </label>
+              <label className="submit-field">
+                <span>Asset</span>
+                <select value={draft.asset} onChange={(event) => updateDraft("asset", event.target.value)}>
+                  <option>ETH</option>
+                  <option>USDC</option>
+                  <option>BTC</option>
+                </select>
               </label>
               <label className="submit-field">
                 <span>Network</span>
                 <select value={draft.network} onChange={(event) => updateDraft("network", event.target.value)}>
-                  {BACKEND_NETWORKS.map((network) => (
-                    <option key={network.value} value={network.value}>{network.label}</option>
-                  ))}
+                  <option>Ethereum</option>
+                  <option>Bitcoin</option>
+                  <option>Polygon</option>
                 </select>
               </label>
               <label className="submit-field">
@@ -947,11 +795,15 @@ export function SubmitTransactionPage() {
                 <input type="datetime-local" value={draft.timestamp} onChange={(event) => updateDraft("timestamp", event.target.value)} />
               </label>
               <label className="submit-field submit-field-full">
+                <span>Transaction Hash</span>
+                <input value={draft.transactionHash} onChange={(event) => updateDraft("transactionHash", event.target.value)} placeholder="0x..." />
+              </label>
+              <label className="submit-field submit-field-full">
                 <span>Note (optional)</span>
                 <textarea value={draft.note} onChange={(event) => updateDraft("note", event.target.value)} placeholder="Optional note..." />
               </label>
             </form>
-            <button className="submit-primary" type="button" onClick={() => setStep("review")} disabled={!draft.sourceWalletId || !draft.amount || !recipientAddressForSubmission(draft, trustedRecipients)}>
+            <button className="submit-primary" type="button" onClick={() => setStep("review")}>
               Review Transaction <ArrowRight size={16} aria-hidden="true" />
             </button>
           </section>
@@ -961,147 +813,139 @@ export function SubmitTransactionPage() {
           <section aria-labelledby="review-transaction-title">
             <h2 id="review-transaction-title">Review Transaction</h2>
             <dl className="submit-card review-list">
-              <div><dt>Source Wallet</dt><dd>{draft.sourceWalletLabel}</dd></div>
-              <div><dt>Recipient</dt><dd>{formatRecipient(draft, trustedRecipients)}</dd></div>
-              <div><dt>Amount</dt><dd>{draft.amount}</dd></div>
-              <div><dt>Network</dt><dd>{BACKEND_NETWORKS.find((n) => n.value === draft.network)?.label ?? draft.network}</dd></div>
+              <div><dt>Source Wallet</dt><dd>{draft.sourceWallet}</dd></div>
+              <div><dt>Recipient</dt><dd>{formatRecipient(draft)}</dd></div>
+              <div><dt>Trusted Recipient</dt><dd>{draft.recipientMode === "trusted" ? "Yes" : "No"}</dd></div>
+              <div><dt>Amount</dt><dd>{draft.amount} {draft.asset}</dd></div>
+              <div><dt>Network</dt><dd>{draft.network}</dd></div>
               <div><dt>Timestamp</dt><dd>{draft.timestamp}</dd></div>
+              <div><dt>Transaction Hash</dt><dd>{draft.transactionHash}</dd></div>
               <div><dt>Note</dt><dd>{draft.note || "None"}</dd></div>
             </dl>
-            {submitError && <div className="submit-notice danger"><TriangleAlert size={16} aria-hidden="true" /> {submitError}</div>}
-            {pendingReauth ? (
-              <section className="submit-card transaction-reauth-card" aria-labelledby="transaction-reauth-title">
-                <div className="auth-brand compact-brand">
-                  <span className="brand-mark" aria-hidden="true"><Shield size={22} /></span>
-                  <strong>AegisVault</strong>
-                </div>
-                <h2 id="transaction-reauth-title">Re-authentication required</h2>
-                <p className="muted">Enter your account password and the 6-digit code from your authenticator app</p>
-                <div className="transaction-risk-inline">
-                  <TriangleAlert size={16} aria-hidden="true" />
-                  <span>{pendingReauth.record.risk} Risk - reauthentication required</span>
-                </div>
-                <div className="code-expiry" aria-hidden="true">
-                  <Clock3 size={16} />
-                  <span>Code expires soon</span>
-                  <i />
-                </div>
-                <label className="field">
-                  Account password
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    value={reauthPassword}
-                    onChange={(event) => {
-                      setReauthPassword(event.target.value);
-                      setSubmitError(null);
-                    }}
-                    disabled={reauthenticating}
-                  />
-                </label>
-                <label className="field">
-                  Verification code
-                  <OtpInput
-                    value={authenticatorCode}
-                    onChange={(next) => {
-                      setAuthenticatorCode(next);
-                      setSubmitError(null);
-                    }}
-                    disabled={reauthenticating}
-                  />
-                </label>
-                <div className="transaction-reauth-actions">
-                  <button className="secondary-button" type="button" disabled={reauthenticating} onClick={() => void handleCancelReauthentication()}>
-                    Back
-                  </button>
-                  <button className="primary-button" type="button" disabled={authenticatorCodeValue.length !== 6 || !reauthPassword || reauthenticating} onClick={() => void handleCompleteReauthentication()}>
-                    {reauthenticating ? "Verifying..." : "Verify & Approve"}
-                  </button>
-                </div>
-              </section>
-            ) : (
-              <div className="submit-notice warning"><Info size={16} aria-hidden="true" /> Review all details carefully before submitting.</div>
-            )}
-            {!pendingReauth && (
-              <div className="submit-actions">
-                <button className="submit-secondary" type="button" onClick={() => setStep("details")}>Back</button>
-                <button className="submit-primary" type="button" onClick={() => void handleConfirmSubmission()}>Confirm Submission</button>
-              </div>
-            )}
+            <div className="submit-notice warning"><Info size={16} aria-hidden="true" /> Review all details carefully before submitting. This creates a transaction record for risk evaluation.</div>
+            <div className="submit-actions">
+              <button className="submit-secondary" type="button" onClick={() => setStep("details")}>Back</button>
+              <button className="submit-primary" type="button" onClick={() => setStep("result")}>Confirm Submission</button>
+            </div>
           </section>
         )}
 
-        {step === "submitting" && (
-          <section className="submitted-panel" aria-labelledby="submitting-title">
-            <h2 id="submitting-title">Submitting Transaction...</h2>
-          </section>
+        {step === "result" && (
+          <RiskEvaluationResult
+            draft={draft}
+            outcome={outcome}
+            onCancel={() => setStep("details")}
+            onConfirm={() => setStep("submitted")}
+            onReauth={() => setReauthOpen(true)}
+          />
         )}
 
-        {step === "submitted" && submitted && (
+        {step === "submitted" && (
           <section className="submitted-panel" aria-labelledby="submitted-title">
-            <span className={`success-icon compact ${submitted.approvalStatus === "Cancelled" ? "danger" : ""}`}>
-              {submitted.approvalStatus === "Cancelled" ? <CircleX size={36} aria-hidden="true" /> : <Check size={36} aria-hidden="true" />}
-            </span>
-            <h2 id="submitted-title">{submitted.approvalStatus === "Cancelled" ? "Transaction Rejected" : "Transaction Record Submitted"}</h2>
-            <p>{submitted.approvalStatus === "Cancelled" ? "The transaction was rejected because reauthentication failed." : "The record has been saved."}</p>
+            <span className="success-icon compact"><Check size={36} aria-hidden="true" /></span>
+            <h2 id="submitted-title">Transaction Record Submitted</h2>
+            <p>The record has been saved and an audit event has been generated.</p>
             <dl className="submit-card submitted-summary">
-              <div><dt>Transaction Hash</dt><dd><code>{submitted.hash}</code></dd></div>
-              <div><dt>Recipient</dt><dd>{submitted.recipient}</dd></div>
-              <div><dt>Risk Level</dt><dd className={`risk-text ${submitted.risk.toLowerCase()}`}>{submitted.risk} Risk</dd></div>
-              <div><dt>Status</dt><dd className={`status-text ${submitted.approvalStatus === "Cancelled" ? "cancelled" : "successful"}`}>{submitted.approvalStatus}</dd></div>
+              <div><dt>Audit Reference</dt><dd>AV-MQW0T02R</dd></div>
+              <div><dt>Risk Level</dt><dd className={`risk-text ${outcome}`}>{outcome[0].toUpperCase() + outcome.slice(1)} Risk</dd></div>
+              <div><dt>Status</dt><dd className="risk-text low">Recorded</dd></div>
             </dl>
             <button className="submit-primary" type="button" onClick={resetFlow}>Submit Another</button>
           </section>
         )}
       </div>
+
+      {reauthOpen && (
+        <ReAuthModal
+          draft={draft}
+          showPassword={showPassword}
+          onTogglePassword={() => setShowPassword((current) => !current)}
+          onClose={() => setReauthOpen(false)}
+          onApprove={() => {
+            setReauthOpen(false);
+            setStep("submitted");
+          }}
+        />
+      )}
     </div>
   );
 }
 
-type HistoryFilters = {
-  walletProfileId: string;
-  fromDate: string;
-  toDate: string;
-  riskLevel: "" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-};
+function RiskEvaluationResult({ draft, outcome, onCancel, onConfirm, onReauth }: { draft: TransactionDraft; outcome: RiskOutcome; onCancel: () => void; onConfirm: () => void; onReauth: () => void }) {
+  const resultCopy = getRiskResultCopy(outcome);
+  const Icon = resultCopy.icon;
 
-const emptyHistoryFilters: HistoryFilters = { walletProfileId: "", fromDate: "", toDate: "", riskLevel: "" };
+  return (
+    <section aria-labelledby="risk-result-title">
+      <h2 id="risk-result-title">Risk Evaluation Result</h2>
+      <div className={`risk-result-banner ${outcome}`}>
+        <span><Icon size={24} aria-hidden="true" /></span>
+        <div>
+          <strong>{resultCopy.title}</strong>
+          <p>{resultCopy.message}</p>
+        </div>
+      </div>
+      <div className="submit-card risk-factor-card">
+        <strong>Risk Factors</strong>
+        <ul>
+          {resultCopy.factors.map((factor) => (
+            <li className={outcome} key={factor}>{outcome === "low" ? <Check size={15} /> : <TriangleAlert size={15} />} {factor}</li>
+          ))}
+        </ul>
+        <p className="sr-only">Risk score {riskScoreFor(outcome)} for {draft.amount} {draft.asset} on {draft.network}.</p>
+      </div>
+      <div className="submit-actions">
+        <button className="submit-secondary" type="button" onClick={onCancel}>Cancel</button>
+        <button className={`submit-primary ${outcome === "high" ? "danger" : outcome === "medium" ? "warning" : ""}`} type="button" onClick={outcome === "high" ? onReauth : onConfirm}>{resultCopy.action}</button>
+      </div>
+    </section>
+  );
+}
+
+function ReAuthModal({ draft, showPassword, onTogglePassword, onClose, onApprove }: { draft: TransactionDraft; showPassword: boolean; onTogglePassword: () => void; onClose: () => void; onApprove: () => void }) {
+  return (
+    <div className="modal-backdrop reauth-backdrop">
+      <section className="reauth-modal panel" role="dialog" aria-modal="true" aria-labelledby="reauth-title">
+        <div className="reauth-header">
+          <h2 id="reauth-title"><ShieldAlert size={22} aria-hidden="true" /> Re-Authentication Required</h2>
+          <button className="icon-button" type="button" aria-label="Close re-authentication" onClick={onClose}><X size={22} /></button>
+        </div>
+        <div className="reauth-alert">
+          <strong>High-Risk Transaction Approval</strong>
+          <p>Approval applies only to this specific transaction. Session expires in 5:00.</p>
+        </div>
+        <dl className="reauth-summary">
+          <div><dt>Amount:</dt><dd>{Number(draft.amount).toLocaleString()} {draft.asset}</dd></div>
+          <div><dt>Recipient:</dt><dd>{formatRecipient(draft)}</dd></div>
+          <div><dt>Network:</dt><dd>{draft.network}</dd></div>
+        </dl>
+        <label className="submit-field">
+          <span>Current Password</span>
+          <div className="reauth-password">
+            <input type={showPassword ? "text" : "password"} defaultValue="password1" />
+            <button className="icon-button" type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={onTogglePassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+          </div>
+        </label>
+        <label className="submit-field">
+          <span>Authenticator Code (6 digits)</span>
+          <input className="otp-input" inputMode="numeric" maxLength={6} placeholder="0 0 0 0 0 0" />
+        </label>
+        <div className="submit-actions">
+          <button className="submit-secondary" type="button" onClick={onClose}>Cancel</button>
+          <button className="submit-primary danger" type="button" onClick={onApprove}>Approve High-Risk Transaction</button>
+        </div>
+      </section>
+    </div>
+  );
+}
 
 export function TransactionHistoryPage() {
   const [rows, setRows] = useState<TransactionRecord[]>([]);
   const [selected, setSelected] = useState<HistoryTransaction | null>(null);
   const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filters, setFilters] = useState<HistoryFilters>(emptyHistoryFilters);
-  const [appliedFilters, setAppliedFilters] = useState<HistoryFilters>(emptyHistoryFilters);
-  const [walletOptions, setWalletOptions] = useState<WalletProfile[]>([]);
-  useEffect(() => { void walletService.getWallets().then(setWalletOptions).catch(() => setWalletOptions([])); }, []);
-  // FR-5.1: filters are applied server-side
-  useEffect(() => {
-    void transactionService.getTransactions({
-      walletProfileId: appliedFilters.walletProfileId || undefined,
-      fromDate: appliedFilters.fromDate ? new Date(appliedFilters.fromDate).toISOString() : undefined,
-      toDate: appliedFilters.toDate ? new Date(`${appliedFilters.toDate}T23:59:59`).toISOString() : undefined,
-      riskLevel: appliedFilters.riskLevel || undefined,
-    }).then(setRows);
-  }, [appliedFilters]);
+  useEffect(() => { void transactionService.getTransactions().then(setRows); }, []);
   const allRows = getTransactionHistoryRows(rows);
   const filtered = allRows.filter((row) => `${row.wallet} ${row.hash} ${row.recipient}`.toLowerCase().includes(query.toLowerCase()));
-  const pageSize = 5;
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const pagedRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const activeFilterCount = [appliedFilters.walletProfileId, appliedFilters.fromDate, appliedFilters.toDate, appliedFilters.riskLevel].filter(Boolean).length;
-
-  // reset pagination when search/filters change. done during render because the
-  // eslint react-hooks rule rejects sync setState inside an effect
-  const filterKey = `${query}|${JSON.stringify(appliedFilters)}`;
-  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
-  if (filterKey !== prevFilterKey) {
-    setPrevFilterKey(filterKey);
-    setPage(1);
-  }
 
   return (
     <div className="transaction-history-page">
@@ -1110,54 +954,13 @@ export function TransactionHistoryPage() {
           <Search size={18} aria-hidden="true" />
           <input aria-label="Search by wallet, hash, recipient" placeholder="Search by wallet, hash, recipient..." value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <button className="history-filter-button" type="button" onClick={() => setFiltersOpen(true)}>
-          <Filter size={18} /> Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}
-        </button>
+        <button className="history-filter-button" type="button"><Filter size={18} /> Filters</button>
       </div>
-      {filtersOpen && (
-        <div className="history-drawer-backdrop" role="presentation" onClick={() => setFiltersOpen(false)}>
-          <aside className="transaction-drawer audit-filter-drawer" role="dialog" aria-modal="true" aria-labelledby="history-filter-title" onClick={(event) => event.stopPropagation()}>
-            <div className="drawer-title-row">
-              <h2 id="history-filter-title">Filters</h2>
-              <button className="link-button" type="button" onClick={() => setFiltersOpen(false)}>Close</button>
-            </div>
-            <label className="audit-filter-field">
-              <span>Wallet</span>
-              <select value={filters.walletProfileId} onChange={(event) => setFilters({ ...filters, walletProfileId: event.target.value })}>
-                <option value="">All wallets</option>
-                {walletOptions.map((wallet) => <option key={wallet.id} value={wallet.id}>{wallet.label}</option>)}
-              </select>
-            </label>
-            <label className="audit-filter-field">
-              <span>From date</span>
-              <input type="date" value={filters.fromDate} onChange={(event) => setFilters({ ...filters, fromDate: event.target.value })} />
-            </label>
-            <label className="audit-filter-field">
-              <span>To date</span>
-              <input type="date" value={filters.toDate} onChange={(event) => setFilters({ ...filters, toDate: event.target.value })} />
-            </label>
-            <label className="audit-filter-field">
-              <span>Risk class</span>
-              <select value={filters.riskLevel} onChange={(event) => setFilters({ ...filters, riskLevel: event.target.value as HistoryFilters["riskLevel"] })}>
-                <option value="">All risk levels</option>
-                <option value="LOW">Low</option>
-                <option value="MEDIUM">Medium</option>
-                <option value="HIGH">High</option>
-                <option value="CRITICAL">Critical</option>
-              </select>
-            </label>
-            <div className="audit-modal-actions">
-              <button className="secondary-button inline-button" type="button" onClick={() => { setFilters(emptyHistoryFilters); setAppliedFilters(emptyHistoryFilters); setFiltersOpen(false); }}>Clear</button>
-              <button className="primary-button inline-button" type="button" onClick={() => { setAppliedFilters(filters); setFiltersOpen(false); }}>Apply</button>
-            </div>
-          </aside>
-        </div>
-      )}
       <div className="history-table-panel panel">
         <table>
           <thead><tr><th>Date</th><th>Wallet</th><th>Recipient</th><th>Amount</th><th>Network</th><th>Risk</th><th>Status</th><th>Source</th><th></th></tr></thead>
           <tbody>
-            {pagedRows.map((transaction) => (
+            {filtered.slice(0, 5).map((transaction) => (
               <tr key={transaction.id}>
                 <td>{transaction.fullDate}</td>
                 <td>{transaction.wallet}</td>
@@ -1173,14 +976,8 @@ export function TransactionHistoryPage() {
           </tbody>
         </table>
         <div className="history-pagination">
-          <span>{filtered.length} result{filtered.length === 1 ? "" : "s"} - Page {currentPage} of {pageCount}</span>
-          <div>
-            <button type="button" disabled={currentPage === 1} onClick={() => setPage((value) => Math.max(1, value - 1))}><ChevronLeft size={16} /></button>
-            {Array.from({ length: pageCount }, (_, index) => index + 1).map((pageNumber) => (
-              <button className={pageNumber === currentPage ? "active" : ""} type="button" key={pageNumber} onClick={() => setPage(pageNumber)}>{pageNumber}</button>
-            ))}
-            <button type="button" disabled={currentPage === pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}><ChevronRight size={16} /></button>
-          </div>
+          <span>8 results · Page 1 of 2</span>
+          <div><button type="button"><ChevronLeft size={16} /></button><button className="active" type="button">1</button><button type="button">2</button><button type="button"><ChevronRight size={16} /></button></div>
         </div>
       </div>
       {selected && <TransactionDetailsDrawer transaction={selected} onClose={() => setSelected(null)} />}
@@ -1191,10 +988,15 @@ export function TransactionHistoryPage() {
 type HistoryTransaction = TransactionRecord & { fullDate: string };
 
 function getTransactionHistoryRows(rows: TransactionRecord[]): HistoryTransaction[] {
-  return rows.map((row) => ({
+  const converted: HistoryTransaction[] = rows.map((row) => ({
     ...row,
     fullDate: row.date.replace("25 Jun", "2026-06-25").replace("24 Jun", "2026-06-24").replace(" - ", " "),
   }));
+
+  return [
+    ...converted,
+    { id: "tx-5", date: "24 Jun - 09:15", fullDate: "2026-06-24 09:15", wallet: "DeFi Wallet", recipient: "cosmos1...q7xt", amount: "500 ATOM", network: "Cosmos", risk: RiskLevel.Low, approvalStatus: "Successful", source: "Manual", hash: "0x9e1a5c2d...21a0" },
+  ];
 }
 
 function TransactionDetailsDrawer({ transaction, onClose }: { transaction: HistoryTransaction; onClose: () => void }) {
@@ -1240,7 +1042,7 @@ export function TransactionDetailsPage() {
   const [tx, setTx] = useState<TransactionRecord | null>(null);
   useEffect(() => { void transactionService.getTransaction(transactionId ?? "").then(setTx); }, [transactionId]);
   if (!tx) return <LoadingSkeleton rows={4} />;
-  return <div className="admin-page"><PageSection title="Transaction Details"><dl className="detail-list wide"><dt>Hash</dt><dd>{tx.hash}</dd><dt>Wallet</dt><dd>{tx.wallet}</dd><dt>Recipient</dt><dd>{tx.recipient}</dd><dt>Risk</dt><dd><StatusBadge status={`${tx.risk} Risk`} /></dd><dt>Approval</dt><dd>{tx.approvalStatus}</dd><dt>Timeline</dt><dd>Submitted ↁEEvaluated ↁEAwaiting action</dd></dl></PageSection></div>;
+  return <div className="admin-page"><PageSection title="Transaction Details"><dl className="detail-list wide"><dt>Hash</dt><dd>{tx.hash}</dd><dt>Wallet</dt><dd>{tx.wallet}</dd><dt>Recipient</dt><dd>{tx.recipient}</dd><dt>Risk</dt><dd><StatusBadge status={`${tx.risk} Risk`} /></dd><dt>Approval</dt><dd>{tx.approvalStatus}</dd><dt>Timeline</dt><dd>Submitted → Evaluated → Awaiting action</dd></dl></PageSection></div>;
 }
 
 const userRiskSettingsDefaults = {
@@ -1279,14 +1081,16 @@ export function UserRiskSettingsPage() {
   const [toast, setToast] = useState<string | null>(null);
   const invalid = value < min || value > max || repeatCount < repeatMin || repeatCount > repeatMax || timeWindow < timeMin || timeWindow > timeMax;
 
-  // no-user case is derived at render instead of set inside the effect,
-  // the eslint react-hooks rule rejects sync setState in effects
-  const noUser = !user?.id;
-
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      setLoadError(true);
+      setLoading(false);
+      return;
+    }
 
     let active = true;
+    setLoading(true);
+    setLoadError(false);
 
     userRiskSettingsService.getThresholds(user.id)
       .then((result) => {
@@ -1344,7 +1148,7 @@ export function UserRiskSettingsPage() {
     setTimeWindow(defaults.timeWindow);
   }
 
-  if (noUser || loadError) return <ErrorState title="Unable to load risk settings" />;
+  if (loadError) return <ErrorState title="Unable to load risk settings" />;
   if (loading) return <LoadingSkeleton rows={6} />;
 
   return (
@@ -1417,33 +1221,10 @@ function RiskSettingCard({ title, description, label, value, suffix, minLabel, m
   );
 }
 
-function severityTone(severity: string): NotificationPageItem["severity"] {
-  const value = severity.toLowerCase();
-  if (value === "critical") return "critical";
-  if (value === "high" || value === "medium") return "warning";
-  return "info";
-}
-
 export function UserNotificationsPage() {
-  const [items, setItems] = useState<NotificationPageItem[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [items, setItems] = useState<NotificationPageItem[]>(notificationPageItems);
   const [filter, setFilter] = useState("All");
   const [toast, setToast] = useState<string | null>(null);
-  // FR-5.2: notifications come from /api/notifications
-  useEffect(() => {
-    void notificationService.getNotifications()
-      .then((list) => setItems(list.map((item) => ({
-        id: item.id,
-        title: item.title,
-        message: item.message,
-        category: item.category,
-        severity: severityTone(String(item.severity)),
-        timestamp: item.timestamp,
-        unread: item.unread,
-      }))))
-      .catch(() => setItems([]))
-      .finally(() => setLoaded(true));
-  }, []);
   const unreadCount = items.filter((item) => item.unread).length;
   const filters = [
     { label: "All", icon: Bell, count: items.length },
@@ -1456,15 +1237,8 @@ export function UserNotificationsPage() {
   const filtered = filter === "All" ? items : filter === "Unread" ? items.filter((item) => item.unread) : items.filter((item) => item.category === filter);
 
   function markAll() {
-    const unreadIds = items.filter((item) => item.unread).map((item) => item.id);
     setItems((current) => current.map((item) => ({ ...item, unread: false })));
-    void notificationService.markAllRead(unreadIds);
     setToast("All notifications marked as read.");
-  }
-
-  function markOne(id: string) {
-    setItems((current) => current.map((item) => item.id === id ? { ...item, unread: false } : item));
-    void notificationService.markRead(id);
   }
 
   return (
@@ -1484,7 +1258,7 @@ export function UserNotificationsPage() {
         })}
       </div>
       <div className="notification-page-list">
-        {!loaded ? <LoadingSkeleton rows={4} /> : filtered.length ? filtered.map((item) => <NotificationPageRow item={item} key={item.id} onMarkRead={() => markOne(item.id)} />) : <EmptyState title="No notifications in this category" />}
+        {filtered.length ? filtered.map((item) => <NotificationPageRow item={item} key={item.id} />) : <EmptyState title="No notifications in this category" />}
       </div>
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </div>
@@ -1503,7 +1277,18 @@ interface NotificationPageItem {
   actionLabel?: string;
 }
 
-function NotificationPageRow({ item, onMarkRead }: { item: NotificationPageItem; onMarkRead?: () => void }) {
+const notificationPageItems: NotificationPageItem[] = [
+  { id: "np-1", title: "High-risk transaction approved", legacyTitle: "High-risk transaction pending", message: "Transaction record TX-2024-003 was approved after re-authentication.", category: NotificationCategory.Transactions, severity: "critical", timestamp: "2h ago", unread: true, actionLabel: "View transaction" },
+  { id: "np-2", title: "New login detected", message: "A login was recorded from a Chrome browser on Windows. If this was not you, review your sessions.", category: NotificationCategory.AccountSecurity, severity: "warning", timestamp: "3h ago", unread: true, actionLabel: "Review sessions" },
+  { id: "np-3", title: "Trusted recipient added", message: "A new trusted recipient was registered to your account.", category: NotificationCategory.WalletRecipients, severity: "info", timestamp: "1d ago", unread: true, actionLabel: "View recipients" },
+  { id: "np-4", title: "Wallet ownership verified", message: "Ledger Main wallet ownership has been successfully verified.", category: NotificationCategory.WalletRecipients, severity: "info", timestamp: "2d ago", unread: false },
+  { id: "np-5", title: "TOTP settings updated", message: "Your two-factor authentication configuration was modified. No action required if you made this change.", category: NotificationCategory.AccountSecurity, severity: "warning", timestamp: "3d ago", unread: false },
+  { id: "np-6", title: "Account recovery completed", message: "A password reset was completed for your account. All previous sessions were terminated.", category: NotificationCategory.AccountSecurity, severity: "critical", timestamp: "5d ago", unread: false },
+  { id: "np-7", title: "Password changed", message: "Your account password was updated successfully.", category: NotificationCategory.AccountSecurity, severity: "info", timestamp: "5d ago", unread: false },
+  { id: "np-8", title: "System maintenance scheduled", message: "Planned maintenance is scheduled. No service interruption is expected.", category: NotificationCategory.System, severity: "info", timestamp: "1w ago", unread: false },
+];
+
+function NotificationPageRow({ item }: { item: NotificationPageItem }) {
   return (
     <article className={`notification-page-row ${item.severity} ${item.unread ? "unread" : ""}`}>
       <div>
@@ -1514,7 +1299,7 @@ function NotificationPageRow({ item, onMarkRead }: { item: NotificationPageItem;
       </div>
       <aside>
         <span>{item.severity}</span>
-        {item.unread && <button className="icon-button" type="button" aria-label="Mark notification as read" onClick={onMarkRead}><Check size={16} /></button>}
+        {item.unread && <Check size={16} />}
       </aside>
     </article>
   );
@@ -1522,91 +1307,37 @@ function NotificationPageRow({ item, onMarkRead }: { item: NotificationPageItem;
 
 export function UserSecuritySettingsPage() {
   const { user } = useAuth();
-  // FR-1.4: profile card is driven by GET /api/WebPortal/me
-  const [profile, setProfile] = useState<AccountProfile | null>(null);
-  const [profileError, setProfileError] = useState(false);
-  const [sessions, setSessions] = useState<ActiveSession[]>([]);
-  const [privacy, setPrivacy] = useState<PrivacySettings>(() => settingsService.loadPrivacySettings());
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [changingPassword, setChangingPassword] = useState(false);
-  const [totpModal, setTotpModal] = useState<"replace" | "backup" | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    void settingsService.getProfile().then(setProfile).catch(() => setProfileError(true));
-    void settingsService.getSessions().then(setSessions);
-  }, []);
-
-  function updatePrivacy(next: PrivacySettings) {
-    setPrivacy(next);
-    void settingsService.savePrivacySettings(next);
-  }
-
-  async function handleChangePassword() {
-    if (!currentPassword || !newPassword || changingPassword) return;
-    if (newPassword !== confirmPassword) {
-      setToast("New password and confirmation do not match.");
-      return;
-    }
-    setChangingPassword(true);
-    try {
-      await settingsService.changePassword(currentPassword, newPassword);
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setToast("Password changed successfully.");
-    } catch (error) {
-      setToast(error instanceof Error ? error.message : "Password change failed.");
-    } finally {
-      setChangingPassword(false);
-    }
-  }
-
-  const formatDate = (value: string | null | undefined) => {
-    if (!value) return "-";
-    const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString();
-  };
-
+  const [privacy, setPrivacy] = useState<PrivacySettings>({ privacyMode: true, maskWalletAddresses: true, maskTransactionAmounts: true, maskDashboardValues: true });
   return (
     <div className="security-settings-page">
       <SettingsSection icon={<UserRound size={19} />} title="Profile" subtitle="Your public display name and account information.">
         <div className="security-form-grid">
-          <label>Display Name<input value={profile?.displayName ?? user?.displayName ?? ""} readOnly /></label>
-          <label>Email Address<input value={profile?.email ?? user?.email ?? ""} disabled /><small>Email changes require identity verification.</small></label>
+          <label>Display Name<input defaultValue={user?.displayName === "User" ? "A. Smith" : user?.displayName} /></label>
+          <label>Email Address<input defaultValue={user?.email ?? "user@example.com"} disabled /><small>Email changes require identity verification.</small></label>
         </div>
         <dl className="security-inline-meta">
-          <div><dt>Account Created</dt><dd>{formatDate(profile?.createdAt)}</dd></div>
-          <div><dt>Status</dt><dd className="success-text">{profile?.status ?? (profileError ? "Unavailable" : "Loading...")}</dd></div>
-          <div><dt>Role</dt><dd>{profile?.role === "USER" ? "Standard User" : profile?.role ?? "-"}</dd></div>
-          <div><dt>Last Login</dt><dd>{formatDate(profile?.lastLoginAt)}</dd></div>
+          <div><dt>Account Created</dt><dd>2026-01-15</dd></div>
+          <div><dt>Status</dt><dd className="success-text">Active</dd></div>
+          <div><dt>Role</dt><dd>Standard User</dd></div>
         </dl>
+        <button className="security-primary" type="button">Save Changes</button>
       </SettingsSection>
 
-      <SettingsSection icon={<LockKeyhole size={19} />} title="Password" subtitle="Change your account password after confirming your current one.">
+      <SettingsSection icon={<LockKeyhole size={19} />} title="Password" subtitle="Change your account password. All other sessions will be signed out.">
         <div className="security-form-grid password">
-          <PasswordInput label="Current Password" value={currentPassword} onChange={setCurrentPassword} autoComplete="current-password" />
-          <PasswordInput label="New Password" value={newPassword} onChange={setNewPassword} autoComplete="new-password" />
-          <PasswordInput label="Confirm New Password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />
+          <PasswordInput label="Current Password" />
+          <PasswordInput label="New Password" />
+          <PasswordInput label="Confirm New Password" />
         </div>
-        <p className="muted">Last changed: {formatDate(profile?.security.passwordChangedAt)}</p>
-        <button className="security-primary" type="button" disabled={!currentPassword || !newPassword || !confirmPassword || changingPassword} onClick={() => void handleChangePassword()}>
-          {changingPassword ? "Changing..." : "Change Password"}
-        </button>
+        <button className="security-primary" type="button">Change Password</button>
       </SettingsSection>
 
       <SettingsSection icon={<Shield size={19} />} title="Two-Factor Authentication" subtitle="Manage your TOTP authenticator app and backup codes.">
-        <div className="authenticator-status">
-          <div><strong>Authenticator App</strong><p>{profile?.security.totpEnabled ? "TOTP authentication is active and protecting your account." : "TOTP setup is pending — confirm your authenticator to finish."}</p></div>
-          <WalletStatus status={profile?.security.totpEnabled ? "Active" : "Inactive"} />
-        </div>
+        <div className="authenticator-status"><div><strong>Authenticator App</strong><p>TOTP authentication is active and protecting your account.</p></div><WalletStatus status="Active" /></div>
         <div className="security-action-grid">
-          <article><strong>Replace authenticator app</strong><p>Set up a new TOTP app - current codes will be invalidated.</p><button type="button" onClick={() => setTotpModal("replace")}>Replace (re-authentication required)</button></article>
-          <article><strong>Regenerate backup codes</strong><p>Create a new set of one-time backup codes.</p><button className="danger-text" type="button" onClick={() => setTotpModal("backup")}>Regenerate (re-authentication required)</button></article>
+          <article><strong>Replace authenticator app</strong><p>Set up a new TOTP app - current codes will be invalidated.</p><button type="button">Requires re-authentication →</button></article>
+          <article><strong>Regenerate backup codes</strong><p>Create a new set of one-time backup codes.</p><button className="danger-text" type="button">Requires re-authentication →</button></article>
         </div>
-        <p className="muted">Authenticator last rotated: {formatDate(profile?.security.totpRotatedAt)}</p>
       </SettingsSection>
 
       <SettingsSection icon={<Eye size={19} />} title="Privacy" subtitle="Control how sensitive data is displayed across the application.">
@@ -1614,152 +1345,19 @@ export function UserSecuritySettingsPage() {
           {Object.entries(privacy).map(([key, value]) => (
             <label className="privacy-toggle-row" key={key}>
               <span><strong>{privacyLabels[key as keyof PrivacySettings][0]}</strong><small>{privacyLabels[key as keyof PrivacySettings][1]}</small></span>
-              <input type="checkbox" checked={value} onChange={(event) => updatePrivacy({ ...privacy, [key]: event.target.checked })} />
+              <input type="checkbox" checked={value} onChange={(event) => setPrivacy((current) => ({ ...current, [key]: event.target.checked }))} />
             </label>
           ))}
         </div>
-        <p className="muted">Privacy Mode is useful when viewing your dashboard in a public or shared environment. Preferences are stored on this device.</p>
+        <p className="muted">Privacy Mode is useful when viewing your dashboard in a public or shared environment.</p>
       </SettingsSection>
 
       <SettingsSection icon={<Globe2 size={19} />} title="Active Sessions" subtitle="Devices currently signed in to your account.">
         <div className="session-card-grid">
-          {sessions.map((session) => <SessionCard session={{ browser: session.browser, os: session.operatingSystem, location: session.approximateLocation, time: session.lastActive, current: session.current }} key={session.id} />)}
+          {securitySessions.map((session) => <SessionCard session={session} key={session.browser} />)}
         </div>
+        <button className="security-danger" type="button">Revoke All Other Sessions</button>
       </SettingsSection>
-
-      {totpModal === "replace" && (
-        <ReplaceAuthenticatorModal
-          onClose={() => { setTotpModal(null); void settingsService.getProfile().then(setProfile).catch(() => undefined); }}
-          onToast={setToast}
-        />
-      )}
-      {totpModal === "backup" && <RegenerateBackupCodesModal onClose={() => setTotpModal(null)} onToast={setToast} />}
-      {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
-    </div>
-  );
-}
-
-// FR-1.5: password re-auth, then show the new secret and confirm a code
-function ReplaceAuthenticatorModal({ onClose, onToast }: { onClose: () => void; onToast: (message: string) => void }) {
-  const [password, setPassword] = useState("");
-  const [setup, setSetup] = useState<TotpSetupPayload | null>(null);
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function requestNewSecret() {
-    setBusy(true);
-    setError(null);
-    try {
-      setSetup(await settingsService.replaceTotp(password));
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Password is incorrect.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirmNewAuthenticator() {
-    setBusy(true);
-    setError(null);
-    try {
-      await settingsService.confirmTotp(code);
-      onToast("Authenticator replaced and confirmed.");
-      onClose();
-    } catch (confirmError) {
-      setError(confirmError instanceof Error ? confirmError.message : "Invalid verification code.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <section className="panel modal" role="dialog" aria-modal="true" aria-labelledby="replace-totp-title" onClick={(event) => event.stopPropagation()}>
-        <h2 id="replace-totp-title">Replace Authenticator</h2>
-        {!setup ? (
-          <>
-            <p>Confirm your password to generate a new authenticator secret. Your current authenticator codes stop working immediately after.</p>
-            <label className="field">Account password
-              <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} />
-            </label>
-            {error && <p className="danger-text">{error}</p>}
-            <div className="modal-actions">
-              <button className="secondary-button inline-button" type="button" onClick={onClose}>Cancel</button>
-              <button className="primary-button inline-button" type="button" disabled={!password || busy} onClick={() => void requestNewSecret()}>{busy ? "Verifying..." : "Continue"}</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p>Add this key to your authenticator app, then enter a code from it to confirm.</p>
-            <dl className="detail-list">
-              <dt>Manual entry key</dt><dd><code>{setup.manualKey}</code></dd>
-              <dt>otpauth URI</dt><dd><code className="mono-break">{setup.otpauthUri}</code></dd>
-            </dl>
-            <label className="field">Verification code
-              <input inputMode="numeric" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} disabled={busy} />
-            </label>
-            {error && <p className="danger-text">{error}</p>}
-            <div className="modal-actions">
-              <button className="secondary-button inline-button" type="button" onClick={onClose}>Finish later</button>
-              <button className="primary-button inline-button" type="button" disabled={code.length !== 6 || busy} onClick={() => void confirmNewAuthenticator()}>{busy ? "Confirming..." : "Confirm Authenticator"}</button>
-            </div>
-          </>
-        )}
-      </section>
-    </div>
-  );
-}
-
-// FR-1.5 / FR-1.6: password re-auth, then show the new single-use codes
-function RegenerateBackupCodesModal({ onClose, onToast }: { onClose: () => void; onToast: (message: string) => void }) {
-  const [password, setPassword] = useState("");
-  const [codes, setCodes] = useState<string[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function regenerate() {
-    setBusy(true);
-    setError(null);
-    try {
-      setCodes(await settingsService.regenerateBackupCodes(password));
-      onToast("Backup codes regenerated. Store them securely.");
-    } catch (regenerateError) {
-      setError(regenerateError instanceof Error ? regenerateError.message : "Password is incorrect.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <section className="panel modal" role="dialog" aria-modal="true" aria-labelledby="backup-codes-title" onClick={(event) => event.stopPropagation()}>
-        <h2 id="backup-codes-title">Regenerate Backup Codes</h2>
-        {!codes ? (
-          <>
-            <p>Confirm your password to generate a new set of single-use backup codes. Existing unused codes are invalidated.</p>
-            <label className="field">Account password
-              <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} />
-            </label>
-            {error && <p className="danger-text">{error}</p>}
-            <div className="modal-actions">
-              <button className="secondary-button inline-button" type="button" onClick={onClose}>Cancel</button>
-              <button className="primary-button inline-button" type="button" disabled={!password || busy} onClick={() => void regenerate()}>{busy ? "Generating..." : "Generate Codes"}</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p>Save these codes now — each can be used once and they will not be shown again.</p>
-            <ul className="backup-code-grid">
-              {codes.map((backupCode) => <li key={backupCode}><code>{backupCode}</code></li>)}
-            </ul>
-            <div className="modal-actions">
-              <button className="secondary-button inline-button" type="button" onClick={() => { void navigator.clipboard?.writeText(codes.join("\n")); onToast("Backup codes copied."); }}><Copy size={15} /> Copy all</button>
-              <button className="primary-button inline-button" type="button" onClick={onClose}>Done</button>
-            </div>
-          </>
-        )}
-      </section>
     </div>
   );
 }
@@ -1771,6 +1369,12 @@ const privacyLabels: Record<keyof PrivacySettings, [string, string]> = {
   maskDashboardValues: ["Mask dashboard values", "Hide summary card figures"],
 };
 
+const securitySessions = [
+  { browser: "Chrome 125", os: "Windows 11", location: "London, UK (approx.)", time: "Now", current: true },
+  { browser: "Safari 17", os: "macOS Sonoma", location: "Manchester, UK (approx.)", time: "2d ago", current: false },
+  { browser: "Firefox 127", os: "Ubuntu 24.04", location: "London, UK (approx.)", time: "5d ago", current: false },
+];
+
 function SettingsSection({ icon, title, subtitle, children }: { icon: ReactNode; title: string; subtitle: string; children: ReactNode }) {
   return (
     <section className="settings-section">
@@ -1780,8 +1384,8 @@ function SettingsSection({ icon, title, subtitle, children }: { icon: ReactNode;
   );
 }
 
-function PasswordInput({ label, value, onChange, autoComplete }: { label: string; value: string; onChange: (value: string) => void; autoComplete?: string }) {
-  return <label>{label}<div className="security-password-field"><input type="password" autoComplete={autoComplete} value={value} onChange={(event) => onChange(event.target.value)} /><Eye size={17} /></div></label>;
+function PasswordInput({ label }: { label: string }) {
+  return <label>{label}<div className="security-password-field"><input type="password" defaultValue="password123" /><Eye size={17} /></div></label>;
 }
 
 function SessionCard({ session }: { session: { browser: string; os: string; location: string; time: string; current: boolean } }) {

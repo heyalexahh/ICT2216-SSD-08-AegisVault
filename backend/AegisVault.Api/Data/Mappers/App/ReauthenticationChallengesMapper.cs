@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class ReauthenticationChallengesMapper : iReauthenticationChallengesMapper
+public class ReauthenticationChallengesMapper : IReauthenticationChallengesMapper
 {
     private readonly AppDbContext _context;
 

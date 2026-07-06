@@ -2,7 +2,7 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Api.Data.Interfaces.App;
 
-public interface iWalletProfileMapper
+public interface IWalletProfileMapper
 {
     Task<bool> UserExistsAsync(Guid userId, CancellationToken cancellationToken);
     Task EnsureUserAccountAsync(Guid userId, string email, string displayName, UserRole role, CancellationToken cancellationToken);

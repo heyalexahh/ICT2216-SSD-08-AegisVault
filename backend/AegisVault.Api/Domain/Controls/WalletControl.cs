@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using AegisVault.Api.Data.Interfaces.App;
-using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Api.Domain.Controls;
@@ -9,13 +8,11 @@ public class WalletControl
 {
     private static readonly Regex AddressPattern = new("^0x[0-9a-fA-F]{40}$", RegexOptions.Compiled);
 
-    private readonly iWalletProfileMapper walletProfileMapper;
-    private readonly AuditLogControl? auditLogControl;
+    private readonly IWalletProfileMapper walletProfileMapper;
 
-    public WalletControl(iWalletProfileMapper walletProfileMapper, AuditLogControl? auditLogControl = null)
+    public WalletControl(IWalletProfileMapper walletProfileMapper)
     {
         this.walletProfileMapper = walletProfileMapper;
-        this.auditLogControl = auditLogControl;
     }
 
     public async Task<WalletProfileResponse> CreateWalletProfileAsync(Guid userId, CreateWalletProfileRequest request, CancellationToken cancellationToken)
@@ -40,21 +37,6 @@ public class WalletControl
 
         await walletProfileMapper.AddAsync(wallet, cancellationToken);
         await walletProfileMapper.SaveChangesAsync(cancellationToken);
-        await auditLogControl.AppendSafeAsync(
-            AuditEventType.WALLET_CREATED,
-            AuditSeverity.LOW,
-            "Wallet profile created.",
-            userId,
-            "USER",
-            AuditTargetType.WALLET_PROFILE,
-            wallet.WalletProfileId,
-            new Dictionary<string, string?>
-            {
-                ["network"] = wallet.NetworkType.ToString(),
-                ["walletAddressHash"] = AuditEventSafeAppender.Sha256Hex(wallet.WalletAddress),
-                ["ownershipStatus"] = wallet.OwnershipStatus.ToString(),
-            },
-            cancellationToken);
         return ToResponse(wallet);
     }
 
@@ -83,20 +65,6 @@ public class WalletControl
 
         wallet.UpdatedAt = DateTimeOffset.UtcNow;
         await walletProfileMapper.SaveChangesAsync(cancellationToken);
-        await auditLogControl.AppendSafeAsync(
-            AuditEventType.WALLET_UPDATED,
-            AuditSeverity.LOW,
-            "Wallet profile updated.",
-            userId,
-            "USER",
-            AuditTargetType.WALLET_PROFILE,
-            wallet.WalletProfileId,
-            new Dictionary<string, string?>
-            {
-                ["network"] = wallet.NetworkType.ToString(),
-                ["ownershipStatus"] = wallet.OwnershipStatus.ToString(),
-            },
-            cancellationToken);
         return ToResponse(wallet);
     }
 
@@ -111,26 +79,13 @@ public class WalletControl
             wallet.OwnershipStatus = WalletOwnershipStatus.REVOKED;
             wallet.UpdatedAt = now;
             await walletProfileMapper.SaveChangesAsync(cancellationToken);
-            await auditLogControl.AppendSafeAsync(
-                AuditEventType.WALLET_DEACTIVATED,
-                AuditSeverity.MEDIUM,
-                "Wallet profile deactivated.",
-                userId,
-                "USER",
-                AuditTargetType.WALLET_PROFILE,
-                wallet.WalletProfileId,
-                new Dictionary<string, string?>
-                {
-                    ["network"] = wallet.NetworkType.ToString(),
-                    ["ownershipStatus"] = wallet.OwnershipStatus.ToString(),
-                },
-                cancellationToken);
         }
 
         return ToResponse(wallet);
     }
 
-    // "not found" for other users' wallets so ids can't be probed (IDOR guard)
+    // Loads the wallet only if it belongs to the authenticated user; otherwise reports "not found"
+    // so a caller can't probe for or act on another user's wallets (access control / IDOR guard).
     private async Task<WalletProfile> GetOwnedOrThrowAsync(Guid userId, Guid walletProfileId, CancellationToken cancellationToken)
     {
         var wallet = await walletProfileMapper.GetByIdAsync(walletProfileId, cancellationToken);
@@ -176,12 +131,10 @@ public class WalletControl
 }
 
 public sealed record CreateWalletProfileRequest(
-    [System.ComponentModel.DataAnnotations.Required]
-    [System.ComponentModel.DataAnnotations.StringLength(100, MinimumLength = 1)] string WalletLabel,
-    [System.ComponentModel.DataAnnotations.Required]
-    [System.ComponentModel.DataAnnotations.RegularExpression("^0x[0-9a-fA-F]{40}$")] string WalletAddress,
+    string WalletLabel,
+    string WalletAddress,
     NetworkType Network,
-    [System.ComponentModel.DataAnnotations.StringLength(2000)] string? Metadata);
+    string? Metadata);
 
 public sealed record UpdateWalletProfileRequest(
     string WalletLabel,

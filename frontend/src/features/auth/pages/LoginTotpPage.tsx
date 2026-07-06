@@ -24,8 +24,8 @@ export function LoginTotpPage() {
     setError(null);
     setSubmitting(true);
     try {
-      const { user } = await completeTotpLogin(codeValue);
-      const destination = user.role === Role.Administrator ? "/admin/dashboard" : user.role === Role.Auditor ? "/audit/overview" : "/app/dashboard";
+      const loggedInUser = await completeTotpLogin(codeValue);
+      const destination = loggedInUser.role === Role.Administrator ? "/admin/dashboard" : loggedInUser.role === Role.Auditor ? "/audit/overview" : "/app/dashboard";
       navigate(destination, { replace: true });
     } catch {
       setError("Unable to verify this code. Try again or use a backup code.");
@@ -56,7 +56,7 @@ export function LoginTotpPage() {
         <button className="primary-button" type="submit" disabled={isSubmitting}>{isSubmitting ? "Verifying..." : "Verify Code"}</button>
         <div className="auth-row">
           <Link to="/login"><ArrowLeft size={16} /> Return to Sign In</Link>
-          <Link to="/login/backup-code">Use Backup Code instead</Link>
+          <Link to="/recover/backup-code">Use Backup Code instead</Link>
         </div>
       </form>
     </main>

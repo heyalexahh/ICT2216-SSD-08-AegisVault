@@ -21,7 +21,6 @@ import {
   Download,
 } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { PageTransition } from "../common/Motion";
 import { useAuth } from "../../state/useAuth";
 import { Role } from "../../types/domain";
 
@@ -203,9 +202,7 @@ export function AppShell({ role }: { role: Role }) {
           </div>
         </header>
         <section className="page-content">
-          <PageTransition>
-            <Outlet />
-          </PageTransition>
+          <Outlet />
         </section>
       </main>
     </div>

@@ -15,14 +15,14 @@ public class BlockExplorerImportControl
     private const int MaxImport = 100;
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    private readonly iBlockExplorerImportMapper blockExplorerImportMapper;
-    private readonly iWalletProfileMapper walletProfileMapper;
+    private readonly IBlockExplorerImportMapper blockExplorerImportMapper;
+    private readonly IWalletProfileMapper walletProfileMapper;
     private readonly IHttpClientFactory httpClientFactory;
     private readonly IConfiguration configuration;
 
     public BlockExplorerImportControl(
-        iBlockExplorerImportMapper blockExplorerImportMapper,
-        iWalletProfileMapper walletProfileMapper,
+        IBlockExplorerImportMapper blockExplorerImportMapper,
+        IWalletProfileMapper walletProfileMapper,
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration)
     {
