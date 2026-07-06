@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class SystemRiskParametersMapper : ISystemRiskParametersMapper
+public class SystemRiskParametersMapper : iSystemRiskParametersReadMapper, iSystemRiskParametersWriteMapper
 {
     private readonly AppDbContext db;
 

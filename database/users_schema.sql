@@ -53,11 +53,12 @@ CREATE TYPE users.notification_event_type AS ENUM (
 	'TRANSACTION_SUBMITTED',
 	'HIGH_RISK_TRANSACTION',
 	'TRANSACTION_APPROVED',
-	'RISK_PARAMETER_UPDATED'
+	'RISK_PARAMETER_UPDATED',
+	'SECURITY_ALERT'
 );
 
 CREATE TYPE users.notification_channel AS ENUM (
-	'IN_WEB',
+	'WEB',
 	'EMAIL'
 );
 
@@ -142,7 +143,6 @@ CREATE TYPE users.approval_status AS ENUM (
 	'REJECTED',
 	'EXPIRED'
 );
-
 
 CREATE TABLE users.user_account (
 	user_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -369,17 +369,6 @@ CREATE TABLE users.transaction_records (
 		ON DELETE SET NULL
 );
 
-CREATE TABLE users.risk_rule_definitions (
-	risk_rule_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-	rule_code VARCHAR(100) NOT NULL UNIQUE,
-	rule_name VARCHAR(255) NOT NULL,
-	rule_description TEXT,
-	default_severity users.severity_level,
-	is_enabled BOOLEAN NOT NULL DEFAULT true,
-	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
 CREATE TABLE users.risk_evaluation (
 	risk_evaluation_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 	transaction_id UUID NOT NULL,
@@ -394,25 +383,6 @@ CREATE TABLE users.risk_evaluation (
 	CONSTRAINT fk_risk_evaluation_transaction
 		FOREIGN KEY (transaction_id)
 		REFERENCES users.transaction_records(transaction_id)
-		ON DELETE CASCADE
-);
-
-CREATE TABLE users.risk_evaluation_rule_results (
-	rule_result_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-	risk_evaluation_id UUID NOT NULL,
-	risk_rule_id UUID NOT NULL,
-	matched BOOLEAN NOT NULL DEFAULT false,
-	score_contribution NUMERIC(10, 2),
-	reason TEXT,
-
-	CONSTRAINT fk_rule_result_evaluation
-		FOREIGN KEY (risk_evaluation_id)
-		REFERENCES users.risk_evaluation(risk_evaluation_id)
-		ON DELETE CASCADE,
-
-	CONSTRAINT fk_rule_result_rule
-		FOREIGN KEY (risk_rule_id)
-		REFERENCES users.risk_rule_definitions(risk_rule_id)
 		ON DELETE CASCADE
 );
 
@@ -478,6 +448,7 @@ CREATE TABLE users.notifications (
 	retry_count INT NOT NULL DEFAULT 0,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	sent_at TIMESTAMPTZ,
+	failed_at TIMESTAMPTZ,
 	read_at TIMESTAMPTZ,
 
 	CONSTRAINT fk_notification_user
@@ -495,3 +466,13 @@ CREATE TABLE users.notifications (
 		REFERENCES users.wallet_profiles(wallet_profile_id)
 		ON DELETE SET NULL
 );
+
+CREATE INDEX idx_notifications_user_created_at
+	ON users.notifications(user_id, created_at DESC);
+
+CREATE INDEX idx_notifications_user_unread
+	ON users.notifications(user_id)
+	WHERE read_at IS NULL;
+
+CREATE INDEX idx_notifications_retry_candidates
+	ON users.notifications(channel, delivery_status, retry_count, created_at);

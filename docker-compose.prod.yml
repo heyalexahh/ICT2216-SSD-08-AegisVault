@@ -1,43 +1,53 @@
 # AegisVault — PRODUCTION stack (server: /opt/aegisvault/docker-compose.yml)
-# Flat Docker network 10.88.10.0/24 with STATIC IPs matching the D1 architecture:
-#   nginx .1 | frontend .2 | backend .3 | db-app .4 | db-audit .5
-# Gateway is moved to .254 so .1 is free for nginx (Docker takes .1 by default).
-# Pulls scanned images from GHCR. Run:  docker compose pull && docker compose up -d
+# Three network tiers (FSR-8.1/8.2/8.3): edge (nginx public), app (proxy + backend egress),
+# data (databases, internal-only). Images pinned to immutable @sha256 digests (FSR-7.3):
+# the GHCR app-image digests come from CI via *_IMAGE_DIGEST env vars.
+# Run:  docker compose pull && docker compose up -d
 
 name: aegisvault
 
 services:
   nginx:
-    image: ghcr.io/${GHCR_OWNER}/aegisvault-nginx:latest
+    # FSR-7.3: nginx is the only public container; TLS terminates here (443)
+    image: ghcr.io/${GHCR_OWNER}/aegisvault-nginx@${NGINX_IMAGE_DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000000000}
     restart: unless-stopped
     ports:
-      - "80:80"            # HTTP for now. Origin TLS (443 + Cloudflare Origin cert) = next hardening step
+      - "443:443"
+      - "80:80"            # redirects to 443
+    volumes:
+      # mount the origin TLS cert/key (Cloudflare Origin cert in prod)
+      - ./nginx/certs:/etc/nginx/certs:ro
     networks:
-      aegis:
-        ipv4_address: 10.88.10.1
+      edge:
+      app:
     depends_on:
       - backend
       - frontend
 
   frontend:
-    image: ghcr.io/${GHCR_OWNER}/aegisvault-frontend:latest
+    image: ghcr.io/${GHCR_OWNER}/aegisvault-frontend@${FRONTEND_IMAGE_DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000000000}
     restart: unless-stopped
     networks:
-      aegis:
-        ipv4_address: 10.88.10.2
+      app:
 
   backend:
-    image: ghcr.io/${GHCR_OWNER}/aegisvault-backend:latest
+    image: ghcr.io/${GHCR_OWNER}/aegisvault-backend@${BACKEND_IMAGE_DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000000000}
     restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      ASPNETCORE_HTTP_PORTS: "5000"     # matches diagram (:5000)
+      ASPNETCORE_HTTP_PORTS: "5000"
       ConnectionStrings__AppDb: "Host=db-app;Port=5432;Database=aegisvault;Username=aegis;Password=${APP_DB_PASSWORD}"
-      ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit;Password=${AUDIT_DB_PASSWORD}"
+      ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_writer;Password=${AUDIT_WRITER_PASSWORD}"
+      ConnectionStrings__AuditReaderDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_reader;Password=${AUDIT_READER_PASSWORD}"
       Jwt__Issuer: "AegisVault"
       Jwt__Audience: "AegisVault"
       Jwt__SigningKey: "${JWT_SIGNING_KEY}"
+      Crypto__MasterKeyBase64: "${CRYPTO_MASTER_KEY_BASE64}"
+      AuditSigning__SigningKeyId: "${AUDIT_SIGNING_KEY_ID}"
+      AuditSigning__PrivateKeyEncrypted: "${AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED}"
+      AuditSigning__PublicKeyBase64: "${AUDIT_SIGNING_PUBLIC_KEY_BASE64}"
       Cors__AllowedOrigins: "${CORS_ALLOWED_ORIGINS}"
+      App__BaseUrl: "${APP_BASE_URL}"
       Email__Host: "${SMTP_HOST}"
       Email__Port: "${SMTP_PORT:-587}"
       Email__Username: "${SMTP_USERNAME}"
@@ -48,14 +58,15 @@ services:
       # Persist Data Protection keys across rebuilds so encrypted TOTP secrets stay decryptable.
       - dp_keys:/var/aegis/dp-keys
     networks:
-      aegis:
-        ipv4_address: 10.88.10.3
+      app:      # egress to approved externals (SMTP, block explorer) + nginx proxy
+      data:     # reach the databases
     depends_on:
       db-app:   { condition: service_healthy }
       db-audit: { condition: service_healthy }
 
   db-app:
-    image: postgres:16-alpine
+    # FSR-8.1/8.3: databases sit only on the internal network, no host ports
+    image: postgres:16-alpine@sha256:e013e867e712fec275706a6c51c966f0bb0c93cfa8f51000f85a15f9865a28cb
     restart: unless-stopped
     environment:
       POSTGRES_USER: aegis
@@ -64,8 +75,7 @@ services:
     volumes:
       - app_db_data:/var/lib/postgresql/data
     networks:
-      aegis:
-        ipv4_address: 10.88.10.4
+      data:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aegis -d aegisvault"]
       interval: 5s
@@ -73,30 +83,39 @@ services:
       retries: 20
 
   db-audit:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e013e867e712fec275706a6c51c966f0bb0c93cfa8f51000f85a15f9865a28cb
     restart: unless-stopped
     environment:
-      POSTGRES_USER: audit
-      POSTGRES_PASSWORD: ${AUDIT_DB_PASSWORD}
+      POSTGRES_USER: audit_owner
+      POSTGRES_PASSWORD: ${AUDIT_OWNER_PASSWORD}
       POSTGRES_DB: aegisvault_audit
+      AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD}
+      AUDIT_READER_PASSWORD: ${AUDIT_READER_PASSWORD}
     volumes:
       - audit_db_data:/var/lib/postgresql/data
+      - ./database/audit_schema.sql:/docker-entrypoint-initdb.d/audit_schema.sql:ro
+      - ./database/audit_roles.sh:/docker-entrypoint-initdb.d/zz_audit_roles.sh:ro
     networks:
-      aegis:
-        ipv4_address: 10.88.10.5
+      data:
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U audit -d aegisvault_audit"]
+      test: ["CMD-SHELL", "pg_isready -U audit_owner -d aegisvault_audit"]
       interval: 5s
       timeout: 3s
       retries: 20
 
 networks:
-  aegis:
+  # FSR-8.1: only nginx binds host ports and faces the public edge
+  edge:
     driver: bridge
-    ipam:
-      config:
-        - subnet: 10.88.10.0/24
-          gateway: 10.88.10.254     # moved off .1 so nginx can own .1
+  # nginx <-> frontend/backend proxy traffic; backend also uses this for approved egress
+  # (SMTP, block explorer). Per-destination egress is enforced at the EC2 host firewall.
+  app:
+    driver: bridge
+  # FSR-8.3: databases sit on an internal-only network with no external access; only the
+  # backend (which also joins this network) can reach them.
+  data:
+    driver: bridge
+    internal: true
 
 volumes:
   app_db_data:

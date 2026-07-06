@@ -2,7 +2,7 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Api.Data.Interfaces.App;
 
-public interface IBlockExplorerImportMapper
+public interface iBlockExplorerImportMapper
 {
     Task AddAsync(BlockExplorerImport import, CancellationToken cancellationToken);
     Task<IReadOnlyList<BlockExplorerImport>> GetByWalletProfileIdAsync(Guid walletProfileId, CancellationToken cancellationToken);

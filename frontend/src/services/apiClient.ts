@@ -20,17 +20,40 @@ export interface ApiRequestOptions<TBody> {
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "";
 
+// these return 401 normally (wrong TOTP etc), don't fire the session-expired redirect or the auth pages loop
+const AUTH_PATHS_ALLOWED_401 = [
+  "/api/WebPortal/login",
+  "/api/WebPortal/verify-totp",
+  "/api/WebPortal/logout",
+];
+
+type UnauthorizedHandler = () => void;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+// set by AuthContext, handles 401 from expired/revoked sessions
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
+}
+
 export async function apiRequest<TResponse, TBody = unknown>(
   path: string,
   options: ApiRequestOptions<TBody> = {},
 ): Promise<TResponse> {
+  const method = options.method ?? "GET";
+  // FSR-2.3: echo the aegis_csrf cookie in a header on unsafe methods
+  const csrfHeader: Record<string, string> = {};
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    const token = document.cookie.split("; ").find((row) => row.startsWith("aegis_csrf="))?.split("=")[1];
+    if (token) csrfHeader["X-CSRF-Token"] = token;
+  }
   const response = await fetch(`${apiBaseUrl}${path}`, {
-    method: options.method ?? "GET",
+    method,
     credentials: "include",
     signal: options.signal,
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
+      ...csrfHeader,
       ...options.headers,
     },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -46,6 +69,10 @@ export async function apiRequest<TResponse, TBody = unknown>(
       responseMessage = payload.error ?? payload.message ?? payload.title;
     } catch {
       responseMessage = undefined;
+    }
+
+    if (response.status === 401 && !AUTH_PATHS_ALLOWED_401.includes(path)) {
+      unauthorizedHandler?.();
     }
 
     const message =
@@ -67,4 +94,26 @@ export async function apiRequest<TResponse, TBody = unknown>(
   }
 
   return (await response.json()) as TResponse;
+}
+
+export async function apiFileRequest(path: string): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+  });
+
+  if (!response.ok) {
+    if (response.status === 401 && !AUTH_PATHS_ALLOWED_401.includes(path)) {
+      unauthorizedHandler?.();
+    }
+    throw new ApiError(response.status === 404 ? "The requested file is not available." : "The download could not be completed.", response.status);
+  }
+
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="?([^"]+)"?/i.exec(disposition);
+  return {
+    blob: await response.blob(),
+    filename: match?.[1] ?? "aegisvault-audit-download.json",
+  };
 }

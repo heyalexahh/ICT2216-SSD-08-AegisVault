@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class TrustedRecipientMapper : ITrustedRecipientMapper
+public class TrustedRecipientMapper : iTrustedRecipientMapper
 {
     private readonly AppDbContext db;
 
@@ -44,8 +44,7 @@ public class TrustedRecipientMapper : ITrustedRecipientMapper
 
     public async Task<IReadOnlyList<TrustedRecipient>> GetByUserIdAsync(Guid userId, bool includeRemoved, CancellationToken cancellationToken)
     {
-        // Filter the enum status in memory: EF mistranslates enum comparisons in a
-        // SQL WHERE clause into a malformed type cast ("users.recipient_status").
+        // filter the enum status in memory, EF botches the cast in SQL ("users.recipient_status")
         var recipients = await db.TrustedRecipients.AsNoTracking()
             .Where(recipient => recipient.UserId == userId)
             .OrderByDescending(recipient => recipient.CreatedAt)

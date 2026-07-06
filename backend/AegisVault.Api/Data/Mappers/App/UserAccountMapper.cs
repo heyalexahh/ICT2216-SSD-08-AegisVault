@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class UserAccountMapper : IUserAccountMapper
+public class UserAccountMapper : iUserAccountMapper
 {
     private readonly AppDbContext _context;
 
@@ -27,6 +27,13 @@ public class UserAccountMapper : IUserAccountMapper
         return await _context.UserAccounts
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.UserId == userId);
+    }
+
+    public async Task<IReadOnlyList<UserAccount>> GetAllAsync()
+    {
+        return await _context.UserAccounts
+            .AsNoTracking()
+            .ToListAsync();
     }
 
     // --- Implementation of iUserAccountWriteMapper ---

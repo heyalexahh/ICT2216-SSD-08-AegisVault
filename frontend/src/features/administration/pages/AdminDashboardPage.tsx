@@ -1,7 +1,8 @@
 import { Lock, RotateCcw, Settings, ShieldCheck, UserCheck, Users, UserX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { SummaryCard } from "../../../components/common/SummaryCard";
+import { StaggeredCards } from "../../../components/common/Motion";
 import { ErrorState, LoadingSkeleton } from "../../../components/common/Feedback";
 import { StatusBadge } from "../../../components/common/StatusBadge";
 import { adminService, type AdminDashboard } from "../../../services/adminService";
@@ -28,10 +29,16 @@ export function AdminDashboardPage() {
     ["Password Reset", String(dashboard.totals.passwordReset), "Required on next login", <RotateCcw size={20} />, AccountStatus.PasswordResetRequired],
     ["Need Attention", String(dashboard.totals.needAttention), "Review required", <ShieldCheck size={20} />, "attention"],
   ] as const;
+  const statusBars = [
+    ["Active", dashboard.totals.active * 3, ""],
+    ["Locked", Math.max(18, dashboard.totals.locked * 6), "warning-bar"],
+    ["Disabled", Math.max(18, dashboard.totals.disabled * 8), "danger-bar"],
+    ["Pwd Reset", Math.max(18, dashboard.totals.passwordReset * 6), "info-bar"],
+  ] as const;
 
   return (
     <div className="admin-page">
-      <div className="dashboard-grid six">
+      <StaggeredCards className="dashboard-grid six">
         {cards.map(([label, value, detail, icon, filter]) => (
           <button
             className="summary-button"
@@ -42,18 +49,23 @@ export function AdminDashboardPage() {
             <SummaryCard label={label} value={value} detail={detail} icon={icon} />
           </button>
         ))}
-      </div>
+      </StaggeredCards>
 
       <div className="admin-dashboard-layout">
         <ChartCard
           title="Account Status Overview"
           summary={`${dashboard.totals.active} active, ${dashboard.totals.locked} locked, ${dashboard.totals.disabled} disabled, ${dashboard.totals.passwordReset} requiring password reset.`}
         >
-          <div className="bar-chart" aria-hidden="true">
-            <span style={{ height: `${dashboard.totals.active * 3}px` }}><b>Active</b></span>
-            <span className="warning-bar" style={{ height: `${Math.max(18, dashboard.totals.locked * 6)}px` }}><b>Locked</b></span>
-            <span className="danger-bar" style={{ height: `${Math.max(18, dashboard.totals.disabled * 8)}px` }}><b>Disabled</b></span>
-            <span className="info-bar" style={{ height: `${Math.max(18, dashboard.totals.passwordReset * 6)}px` }}><b>Pwd Reset</b></span>
+          <div className="bar-chart motion-bar-chart" aria-hidden="true">
+            {statusBars.map(([label, height, className], index) => (
+              <span
+                className={className}
+                key={label}
+                style={{ height: `${height}px`, "--bar-index": index } as CSSProperties}
+              >
+                <b>{label}</b>
+              </span>
+            ))}
           </div>
         </ChartCard>
 
