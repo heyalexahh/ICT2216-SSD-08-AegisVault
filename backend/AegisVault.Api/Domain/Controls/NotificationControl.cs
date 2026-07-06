@@ -88,6 +88,14 @@ public class NotificationControl : iNotificationSender, iNotification
             var user = await userAccountMapper.FindByIdAsync(userId);
             if (user is null) return;
 
+            // SFR-5.3: suppress delivery to addresses with 3+ consecutive failures
+            var consecutiveFailures = await notificationMapper.CountConsecutiveEmailFailuresAsync(userId, cancellationToken);
+            if (consecutiveFailures >= 3)
+            {
+                logger.LogWarning("Suppressing email to user {UserId}: {Count} consecutive delivery failures.", userId, consecutiveFailures);
+                return;
+            }
+            
             var now = DateTimeOffset.UtcNow;
             var notification = new Notification
             {

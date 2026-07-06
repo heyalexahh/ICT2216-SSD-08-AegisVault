@@ -9,6 +9,7 @@ services:
     restart: unless-stopped
     ports:
       - "8080:80"
+      - "8899:443"
     networks:
       aegis:
         ipv4_address: 10.88.10.1

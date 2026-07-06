@@ -45,6 +45,11 @@ public class BlockExplorerImportControl
             throw new InvalidOperationException("Cannot import history for a deactivated wallet profile.");
         }
 
+        if (wallet.OwnershipStatus != WalletOwnershipStatus.VERIFIED)
+        {
+            throw new InvalidOperationException("Wallet ownership must be verified before importing transaction history.");
+        }
+
         var now = DateTimeOffset.UtcNow;
         var batch = new BlockExplorerImport
         {

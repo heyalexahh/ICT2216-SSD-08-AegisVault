@@ -47,6 +47,24 @@ public class FakeNotificationMapper : iNotificationMapper
         return Task.CompletedTask;
     }
 
+    public Task<int> CountConsecutiveEmailFailuresAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var recent = Store
+            .Where(n => n.UserId == userId && n.Channel == NotificationChannel.EMAIL)
+            .OrderByDescending(n => n.CreatedAt)
+            .Take(3)
+            .Select(n => n.DeliveryStatus)
+            .ToList();
+
+        var count = 0;
+        foreach (var status in recent)
+        {
+            if (status == DeliveryStatus.FAILED) count++;
+            else break;
+        }
+        return Task.FromResult(count);
+    }
+
     public Task<bool> ExistsRecentDuplicateAsync(Guid userId, NotificationEventType eventType, NotificationChannel channel, Guid? relatedTransactionId, Guid? relatedWalletProfileId, DateTimeOffset since, CancellationToken cancellationToken)
         => Task.FromResult(false);
 }
