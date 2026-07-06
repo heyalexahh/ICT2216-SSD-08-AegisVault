@@ -192,6 +192,7 @@ if (string.IsNullOrWhiteSpace(jwtSigningKey))
     if (builder.Environment.IsDevelopment())
     {
         jwtSigningKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+        builder.Configuration["Jwt:SigningKey"] = jwtSigningKey;
     }
     else
     {
