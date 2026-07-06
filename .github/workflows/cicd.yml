@@ -103,7 +103,7 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: "docker-compose.prod.yml,database/audit_schema.sql,database/audit_roles.sh,database/migrations/app/*,database/migrations/audit/*"
+          source: "docker-compose.prod.yml,database/users_schema.sql,database/users_seed.sql,database/audit_schema.sql,database/audit_roles.sh,database/migrations/app/*,database/migrations/audit/*"
           target: "/opt/aegisvault/"
 
       - name: Write .env from GitHub Secrets and deploy
