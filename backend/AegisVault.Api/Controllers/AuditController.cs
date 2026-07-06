@@ -1,5 +1,9 @@
 using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using AegisVault.Api.Data.Interfaces.Audit;
 using AegisVault.Api.Data.UnitOfWork;
+using AegisVault.Api.Domain.Controls;
 using AegisVault.Api.Domain.Entities.Audit;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,11 +17,25 @@ namespace AegisVault.Api.Controllers;
 public class AuditController : ControllerBase
 {
     private readonly AuditDbContext db;
+    private readonly IAuditLogMapper auditLogMapper;
+    private readonly AuditLogControl auditLogControl;
+    private readonly AuditVerificationControl verificationControl;
+    private readonly AuditExportControl exportControl;
     private readonly ILogger<AuditController> logger;
 
-    public AuditController(AuditDbContext db, ILogger<AuditController> logger)
+    public AuditController(
+        AuditDbContext db,
+        IAuditLogMapper auditLogMapper,
+        AuditLogControl auditLogControl,
+        AuditVerificationControl verificationControl,
+        AuditExportControl exportControl,
+        ILogger<AuditController> logger)
     {
         this.db = db;
+        this.auditLogMapper = auditLogMapper;
+        this.auditLogControl = auditLogControl;
+        this.verificationControl = verificationControl;
+        this.exportControl = exportControl;
         this.logger = logger;
     }
 
@@ -31,23 +49,18 @@ public class AuditController : ControllerBase
             var latestAnchor = await db.AuditAnchors.AsNoTracking().OrderByDescending(anchor => anchor.AnchorHeight).FirstOrDefaultAsync(cancellationToken);
             var latestVerification = await db.AuditVerifications.AsNoTracking().OrderByDescending(verification => verification.VerificationTime).FirstOrDefaultAsync(cancellationToken);
 
-            var recentLogs = await db.AuditLogs
-                .AsNoTracking()
-                .OrderByDescending(log => log.SequenceNo)
-                .Take(12)
-                .ToListAsync(cancellationToken);
-
+            var recentLogs = await db.AuditLogs.AsNoTracking().OrderByDescending(log => log.SequenceNo).Take(12).ToListAsync(cancellationToken);
             var verifications = await db.AuditVerifications.AsNoTracking().ToListAsync(cancellationToken);
-            var events = recentLogs.Select(log => ToEvent(log, verifications)).ToList();
+            var reviewedIds = await db.AuditLogReviews.AsNoTracking().Select(review => review.AuditLogId).ToListAsync(cancellationToken);
+            var reviewed = reviewedIds.ToHashSet();
+            var events = recentLogs.Select(log => ToEvent(log, verifications, reviewed)).ToList();
 
-            var severityCounts = await db.AuditLogs
-                .AsNoTracking()
+            var severityCounts = await db.AuditLogs.AsNoTracking()
                 .GroupBy(log => log.Severity)
                 .Select(group => new { Severity = group.Key, Count = group.Count() })
                 .ToListAsync(cancellationToken);
 
-            var eventTypeCounts = await db.AuditLogs
-                .AsNoTracking()
+            var eventTypeCounts = await db.AuditLogs.AsNoTracking()
                 .GroupBy(log => log.EventType)
                 .Select(group => new { EventType = group.Key, Count = group.Count() })
                 .OrderByDescending(item => item.Count)
@@ -86,8 +99,8 @@ public class AuditController : ControllerBase
                 SeverityDistribution: severityCounts.Select(item => new AuditCountResponse(FormatSeverity(item.Severity), item.Count)).ToList(),
                 EventTypeDistribution: eventTypeCounts.Select(item => new AuditCountResponse(FormatEventType(item.EventType), item.Count)).ToList(),
                 Integrity: integrity,
-                Health: new[]
-                {
+                Health:
+                [
                     new AuditHealthResponse("Audit Service", "Operational"),
                     new AuditHealthResponse("Audit Database Connection", "Operational"),
                     new AuditHealthResponse("Signature Verification", total == 0 ? "No data" : "Operational"),
@@ -96,7 +109,7 @@ public class AuditController : ControllerBase
                     new AuditHealthResponse("Last Successful Audit Write", latestLog?.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss") ?? "-"),
                     new AuditHealthResponse("Pending Audit Writes", "0"),
                     new AuditHealthResponse("Failed Audit Writes", "0"),
-                }));
+                ]));
         }
         catch (Exception ex)
         {
@@ -106,20 +119,40 @@ public class AuditController : ControllerBase
     }
 
     [HttpGet("logs")]
-    public async Task<ActionResult<AuditLogListResponse>> GetLogs([FromQuery] int page = 1, [FromQuery] int pageSize = 100, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<AuditLogListResponse>> GetLogs(
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to,
+        [FromQuery] string? actorId,
+        [FromQuery] string? actorRole,
+        [FromQuery] string? eventType,
+        [FromQuery] string? severity,
+        [FromQuery] string? targetType,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 100,
+        CancellationToken cancellationToken = default)
     {
-        var safePage = Math.Max(1, page);
-        var safePageSize = Math.Clamp(pageSize, 1, 500);
-        var query = db.AuditLogs.AsNoTracking();
-        var total = await query.CountAsync(cancellationToken);
-        var logs = await query
-            .OrderByDescending(log => log.SequenceNo)
-            .Skip((safePage - 1) * safePageSize)
-            .Take(safePageSize)
-            .ToListAsync(cancellationToken);
-        var verifications = await db.AuditVerifications.AsNoTracking().ToListAsync(cancellationToken);
+        if (!TryParseGuid(actorId, out var parsedActorId)) return BadRequest(new { error = "Invalid actorId." });
+        if (!TryParseEnum(eventType, out AuditEventType? parsedEventType)) return BadRequest(new { error = "Invalid eventType." });
+        if (!TryParseEnum(severity, out AuditSeverity? parsedSeverity)) return BadRequest(new { error = "Invalid severity." });
+        if (!TryParseEnum(targetType, out AuditTargetType? parsedTargetType)) return BadRequest(new { error = "Invalid targetType." });
 
-        return Ok(new AuditLogListResponse(logs.Select(log => ToEvent(log, verifications)).ToList(), total));
+        var result = await auditLogMapper.QueryAsync(new AuditLogQuery(
+            from,
+            to,
+            parsedActorId,
+            string.IsNullOrWhiteSpace(actorRole) ? null : actorRole.Trim().ToUpperInvariant(),
+            parsedEventType,
+            parsedSeverity,
+            parsedTargetType,
+            search,
+            page,
+            pageSize),
+            cancellationToken);
+
+        var verifications = await db.AuditVerifications.AsNoTracking().ToListAsync(cancellationToken);
+        var reviewed = (await db.AuditLogReviews.AsNoTracking().Select(review => review.AuditLogId).ToListAsync(cancellationToken)).ToHashSet();
+        return Ok(new AuditLogListResponse(result.Items.Select(log => ToEvent(log, verifications, reviewed)).ToList(), result.TotalCount, Math.Max(1, page), Math.Clamp(pageSize, 1, 100)));
     }
 
     [HttpGet("logs/{auditId}")]
@@ -128,8 +161,21 @@ public class AuditController : ControllerBase
         var log = await FindAuditLogAsync(auditId, cancellationToken);
         if (log is null) return NotFound(new { error = "Audit log not found." });
 
+        await auditLogControl.AppendAsync(new AuditEventRequest(
+            AuditEventType.AUDIT_LOG_VIEWED,
+            AuditSeverity.LOW,
+            $"Audit log #{log.SequenceNo} viewed.",
+            new AuditActorContext(GetActorId(), "AUDITOR"),
+            new AuditTargetContext(AuditTargetType.AUDIT_LOG, log.AuditLogId),
+            new AuditMetadataContext(SourceIp(), UserAgent(), null, new Dictionary<string, string?>
+            {
+                ["sequenceNo"] = log.SequenceNo.ToString(),
+            })),
+            cancellationToken);
+
         var verifications = await db.AuditVerifications.AsNoTracking().ToListAsync(cancellationToken);
-        return Ok(ToEvent(log, verifications));
+        var reviewed = (await db.AuditLogReviews.AsNoTracking().Select(review => review.AuditLogId).ToListAsync(cancellationToken)).ToHashSet();
+        return Ok(ToEvent(log, verifications, reviewed));
     }
 
     [HttpPost("logs/{auditId}/mark-reviewed")]
@@ -138,56 +184,135 @@ public class AuditController : ControllerBase
         var log = await FindAuditLogAsync(auditId, cancellationToken);
         if (log is null) return NotFound(new { error = "Audit log not found." });
 
-        db.AuditVerifications.Add(new AuditVerification
+        var auditorId = GetActorId();
+        var existing = await db.AuditLogReviews.FirstOrDefaultAsync(review => review.AuditLogId == log.AuditLogId && review.ReviewedByAuditorId == auditorId, cancellationToken);
+        if (existing is null)
         {
-            VerificationId = Guid.NewGuid(),
-            StartAuditLogId = log.AuditLogId,
-            EndAuditLogId = log.AuditLogId,
-            FirstSequenceNo = log.SequenceNo,
-            LastSequenceNo = log.SequenceNo,
-            VerificationTime = DateTimeOffset.UtcNow,
-            VerifiedByAuditorId = GetActorId(),
-            VerificationResult = AuditVerificationResult.VALID,
-            CheckedLogCount = 1,
-            ReportHash = log.EntryHash,
-            Remarks = "Marked correct from audit detail view.",
-            CreatedAt = DateTimeOffset.UtcNow,
-            CompletedAt = DateTimeOffset.UtcNow,
-        });
+            db.AuditLogReviews.Add(new AuditLogReview
+            {
+                ReviewId = Guid.NewGuid(),
+                AuditLogId = log.AuditLogId,
+                ReviewedByAuditorId = auditorId,
+                ReviewedAt = DateTimeOffset.UtcNow,
+                ReviewStatus = "REVIEWED",
+                Notes = "Marked correct from audit detail view.",
+            });
+        }
+        else
+        {
+            existing.ReviewedAt = DateTimeOffset.UtcNow;
+            existing.ReviewStatus = "REVIEWED";
+            existing.Notes = "Marked correct from audit detail view.";
+        }
+
         await db.SaveChangesAsync(cancellationToken);
 
+        await auditLogControl.AppendAsync(new AuditEventRequest(
+            AuditEventType.AUDIT_LOG_VIEWED,
+            AuditSeverity.LOW,
+            $"Audit log #{log.SequenceNo} manually reviewed.",
+            new AuditActorContext(auditorId, "AUDITOR"),
+            new AuditTargetContext(AuditTargetType.AUDIT_LOG, log.AuditLogId),
+            new AuditMetadataContext(SourceIp(), UserAgent(), null, new Dictionary<string, string?>
+            {
+                ["reviewStatus"] = "REVIEWED",
+                ["sequenceNo"] = log.SequenceNo.ToString(),
+            })),
+            cancellationToken);
+
         var verifications = await db.AuditVerifications.AsNoTracking().ToListAsync(cancellationToken);
-        return Ok(ToEvent(log, verifications));
+        var reviewed = (await db.AuditLogReviews.AsNoTracking().Select(review => review.AuditLogId).ToListAsync(cancellationToken)).ToHashSet();
+        return Ok(ToEvent(log, verifications, reviewed));
+    }
+
+    [HttpGet("integrity/summary")]
+    public async Task<ActionResult<AuditIntegritySummaryDto>> GetIntegritySummary(CancellationToken cancellationToken)
+    {
+        return Ok(await verificationControl.GetSummaryAsync(cancellationToken));
     }
 
     [HttpGet("verifications")]
-    public async Task<ActionResult<IReadOnlyList<AuditVerificationResponse>>> GetVerifications(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<AuditVerificationRecordDto>>> GetVerifications(CancellationToken cancellationToken)
     {
-        var rows = await db.AuditVerifications.AsNoTracking().OrderByDescending(item => item.VerificationTime).Take(20).ToListAsync(cancellationToken);
-        return Ok(rows.Select(item => new AuditVerificationResponse(
-            Reference: $"VER-{item.VerificationTime:yyyyMMdd}-{item.VerificationId.ToString()[..8]}",
-            StartedBy: FormatActor(item.VerifiedByAuditorId),
-            Scope: item.FirstSequenceNo == item.LastSequenceNo ? "Single entry" : "Range",
-            Range: FormatRange(item.FirstSequenceNo, item.LastSequenceNo),
-            StartTime: item.VerificationTime,
-            Duration: item.CompletedAt is null ? "-" : FormatDuration(item.CompletedAt.Value - item.VerificationTime),
-            Result: item.VerificationResult == AuditVerificationResult.VALID ? "Passed" : item.VerificationResult.ToString(),
-            FailedSequence: item.FailedSequenceNo?.ToString() ?? "-")).ToList());
+        return Ok(await verificationControl.GetHistoryAsync(cancellationToken));
+    }
+
+    [HttpPost("verifications")]
+    public async Task<ActionResult<AuditVerificationDetailDto>> RunVerification([FromBody] AuditVerificationRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await verificationControl.RunAsync(request, GetActorId(), cancellationToken);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpGet("verifications/{verificationId:guid}")]
+    public async Task<ActionResult<AuditVerificationDetailDto>> GetVerification(Guid verificationId, CancellationToken cancellationToken)
+    {
+        var result = await verificationControl.GetAsync(verificationId, cancellationToken);
+        return result is null ? NotFound(new { error = "Verification not found." }) : Ok(result);
+    }
+
+    [HttpGet("verifications/{verificationId:guid}/report")]
+    public async Task<IActionResult> DownloadVerificationReport(Guid verificationId, CancellationToken cancellationToken)
+    {
+        var report = await verificationControl.GetReportAsync(verificationId, cancellationToken);
+        if (report is null) return NotFound(new { error = "Verification not found." });
+        var json = JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+        return File(Encoding.UTF8.GetBytes(json), "application/json", $"aegisvault-verification-{verificationId:N}.json");
+    }
+
+    [HttpGet("exports/preview")]
+    public async Task<ActionResult<AuditExportPreviewDto>> PreviewExport([FromQuery] AuditExportRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await exportControl.PreviewAsync(request, cancellationToken));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpPost("exports")]
+    public async Task<ActionResult<AuditExportDetailDto>> GenerateExport([FromBody] AuditExportRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await exportControl.GenerateAsync(request, GetActorId(), SourceIp(), UserAgent(), cancellationToken);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     [HttpGet("exports")]
-    public async Task<ActionResult<IReadOnlyList<AuditExportResponse>>> GetExports(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<AuditExportRecordDto>>> GetExports(CancellationToken cancellationToken)
     {
-        var rows = await db.AuditExports.AsNoTracking().OrderByDescending(item => item.ExportTime).Take(20).ToListAsync(cancellationToken);
-        return Ok(rows.Select(item => new AuditExportResponse(
-            Reference: $"EXP-{item.ExportTime:yyyyMMdd}-{item.ExportId.ToString()[..8]}",
-            RequestedBy: FormatActor(item.ExportedByAuditorId),
-            Purpose: item.FilterHash ?? "Audit evidence export",
-            DateRange: FormatRange(item.FirstSequenceNo, item.LastSequenceNo),
-            Records: item.EntryCount,
-            Created: item.CreatedAt,
-            Expires: item.ExpiresAt,
-            Status: item.ExportStatus == AuditExportStatus.COMPLETED ? "Ready" : item.ExportStatus.ToString())).ToList());
+        return Ok(await exportControl.GetHistoryAsync(cancellationToken));
+    }
+
+    [HttpGet("exports/{exportId:guid}")]
+    public async Task<ActionResult<AuditExportDetailDto>> GetExport(Guid exportId, CancellationToken cancellationToken)
+    {
+        var result = await exportControl.GetAsync(exportId, cancellationToken);
+        return result is null ? NotFound(new { error = "Export not found." }) : Ok(result);
+    }
+
+    [HttpGet("exports/{exportId:guid}/download")]
+    public async Task<IActionResult> DownloadExport(Guid exportId, CancellationToken cancellationToken)
+    {
+        var result = await exportControl.DownloadAsync(exportId, GetActorId(), SourceIp(), UserAgent(), cancellationToken);
+        if (result is null) return NotFound(new { error = "Export is not ready, has expired, or was not found." });
+        return File(result.Bytes, "application/json", result.FileName);
     }
 
     private async Task<AuditLog?> FindAuditLogAsync(string auditId, CancellationToken cancellationToken)
@@ -205,11 +330,33 @@ public class AuditController : ControllerBase
 
     private Guid GetActorId()
     {
-        var value = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var value = User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value;
         return Guid.TryParse(value, out var id) ? id : Guid.Empty;
     }
 
-    private static AuditEventResponse ToEvent(AuditLog log, IReadOnlyList<AuditVerification> verifications)
+    private string? SourceIp() => HttpContext.Connection.RemoteIpAddress?.ToString();
+    private string? UserAgent() => Request.Headers.UserAgent.ToString();
+
+    private static bool TryParseGuid(string? value, out Guid? result)
+    {
+        result = null;
+        if (string.IsNullOrWhiteSpace(value)) return true;
+        if (!Guid.TryParse(value, out var parsed)) return false;
+        result = parsed;
+        return true;
+    }
+
+    private static bool TryParseEnum<TEnum>(string? value, out TEnum? result)
+        where TEnum : struct
+    {
+        result = null;
+        if (string.IsNullOrWhiteSpace(value)) return true;
+        if (!Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed)) return false;
+        result = parsed;
+        return true;
+    }
+
+    private static AuditEventResponse ToEvent(AuditLog log, IReadOnlyList<AuditVerification> verifications, IReadOnlySet<Guid> reviewedIds)
     {
         var verification = verifications.FirstOrDefault(item =>
             item.FirstSequenceNo <= log.SequenceNo &&
@@ -231,7 +378,7 @@ public class AuditController : ControllerBase
             Severity: FormatSeverity(log.Severity),
             Result: ResultFor(log.EventType),
             Chain: chain,
-            Review: verification?.VerificationResult == AuditVerificationResult.VALID ? "Reviewed" : "Unreviewed",
+            Review: reviewedIds.Contains(log.AuditLogId) ? "Reviewed" : "Unreviewed",
             PreviousHash: ShortHash(log.PreviousHash),
             EntryHash: ShortHash(log.EntryHash));
     }
@@ -273,28 +420,10 @@ public class AuditController : ControllerBase
     };
 
     private static string FormatTarget(AuditTargetType? targetType) => targetType.HasValue ? FormatEnumLabel(targetType.Value.ToString()) : "System";
-
     private static string FormatEventType(AuditEventType eventType) => FormatEnumLabel(eventType.ToString());
-
-    private static string FormatEnumLabel(string value)
-    {
-        return string.Join(' ', value.Split('_', StringSplitOptions.RemoveEmptyEntries)
-            .Select(part => part.Length == 0 ? part : char.ToUpperInvariant(part[0]) + part[1..].ToLowerInvariant()));
-    }
-
-    private static string FormatActor(Guid actorId)
-    {
-        var value = actorId.ToString("N");
-        return $"USR-0x{value[..4]}";
-    }
-
-    private static string FormatRange(long? first, long? last) => first is null || last is null ? "All" : $"#{first}-#{last}";
-
-    private static string FormatDuration(TimeSpan duration) => duration.TotalSeconds < 60 ? $"{Math.Max(1, (int)duration.TotalSeconds)}s" : $"{(int)duration.TotalMinutes}m {duration.Seconds}s";
-
-    private static string ShortHash(string? hash) => string.IsNullOrWhiteSpace(hash)
-        ? "-"
-        : hash.Length <= 16 ? hash : $"{hash[..12]}...{hash[^4..]}";
+    private static string FormatEnumLabel(string value) => string.Join(' ', value.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(part => part.Length == 0 ? part : char.ToUpperInvariant(part[0]) + part[1..].ToLowerInvariant()));
+    private static string FormatActor(Guid actorId) => $"USR-0x{actorId.ToString("N")[..4]}";
+    private static string ShortHash(string? hash) => string.IsNullOrWhiteSpace(hash) ? "-" : hash.Length <= 16 ? hash : $"{hash[..12]}...{hash[^4..]}";
 }
 
 public sealed record AuditOverviewResponse(
@@ -316,7 +445,7 @@ public sealed record AuditOverviewResponse(
     AuditIntegrityResponse Integrity,
     IReadOnlyList<AuditHealthResponse> Health);
 
-public sealed record AuditLogListResponse(IReadOnlyList<AuditEventResponse> Items, int Total);
+public sealed record AuditLogListResponse(IReadOnlyList<AuditEventResponse> Items, int Total, int Page, int PageSize);
 
 public sealed record AuditEventResponse(
     string Id,
@@ -346,23 +475,3 @@ public sealed record AuditIntegrityResponse(
     DateTimeOffset? LastVerifiedAt);
 
 public sealed record AuditHealthResponse(string Label, string Value);
-
-public sealed record AuditVerificationResponse(
-    string Reference,
-    string StartedBy,
-    string Scope,
-    string Range,
-    DateTimeOffset StartTime,
-    string Duration,
-    string Result,
-    string FailedSequence);
-
-public sealed record AuditExportResponse(
-    string Reference,
-    string RequestedBy,
-    string Purpose,
-    string DateRange,
-    int Records,
-    DateTimeOffset Created,
-    DateTimeOffset? Expires,
-    string Status);

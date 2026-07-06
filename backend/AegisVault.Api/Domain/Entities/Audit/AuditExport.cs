@@ -10,8 +10,14 @@ public class AuditExport
     public DateTimeOffset ExportTime { get; set; }
     public Guid ExportedByAuditorId { get; set; }
     public string? FilterHash { get; set; }
+    public string Purpose { get; set; } = "Audit evidence export";
+    public string? CaseRef { get; set; }
+    public string FilterJson { get; set; } = "{}";
     public int EntryCount { get; set; }
+    public int SignatureCount { get; set; }
+    public int AnchorCount { get; set; }
     public string ExportFileHash { get; set; } = string.Empty;
+    public string? ExportSignature { get; set; }
     public AuditExportFormat ExportFormat { get; set; }
     public AuditExportStatus ExportStatus { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

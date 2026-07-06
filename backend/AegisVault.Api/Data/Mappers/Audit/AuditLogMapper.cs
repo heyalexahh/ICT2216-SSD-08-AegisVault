@@ -79,6 +79,24 @@ public class AuditLogMapper : IAuditLogMapper
             auditLogs = auditLogs.Where(log => log.TargetType == query.TargetType.Value);
         }
 
+        if (!string.IsNullOrWhiteSpace(query.SearchTerm))
+        {
+            var search = query.SearchTerm.Trim();
+            var normalizedSearch = search.TrimStart('#').ToLowerInvariant();
+            var filteredLogs = await auditLogs
+                .OrderByDescending(log => log.SequenceNo)
+                .ToListAsync(cancellationToken);
+
+            filteredLogs = filteredLogs.Where(log => MatchesSearch(log, normalizedSearch)).ToList();
+            var filteredTotal = filteredLogs.Count;
+            var pagedItems = filteredLogs
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToList();
+
+            return new PagedAuditLogResult(pagedItems, filteredTotal);
+        }
+
         var total = await auditLogs.CountAsync(cancellationToken);
         var items = await auditLogs
             .OrderByDescending(log => log.SequenceNo)
@@ -87,6 +105,29 @@ public class AuditLogMapper : IAuditLogMapper
             .ToListAsync(cancellationToken);
 
         return new PagedAuditLogResult(items, total);
+    }
+
+    private static bool MatchesSearch(AuditLog log, string search)
+    {
+        if (string.IsNullOrWhiteSpace(search)) return true;
+        var actor = $"usr-0x{log.ActorId.ToString("N")[..4]}";
+        var fields = new[]
+        {
+            log.AuditLogId.ToString(),
+            log.SequenceNo.ToString(),
+            actor,
+            log.ActorId.ToString("N"),
+            log.ActorRole ?? "",
+            log.EventType.ToString(),
+            log.Severity.ToString(),
+            log.TargetType?.ToString() ?? "",
+            log.TargetId?.ToString("N") ?? "",
+            log.EventSummary,
+            log.EntryHash,
+            log.PreviousHash ?? "",
+        };
+
+        return fields.Any(field => field.Contains(search, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task InsertAsync(AuditLog auditLog, CancellationToken cancellationToken)

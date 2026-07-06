@@ -137,6 +137,21 @@ ALTER TABLE audit.audit_anchor
 		REFERENCES audit.audit_log(audit_log_id)
 		ON DELETE SET NULL;
 
+CREATE TABLE audit.audit_log_reviews (
+	review_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	audit_log_id UUID NOT NULL,
+	reviewed_by_auditor_id UUID NOT NULL,
+	reviewed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	review_status VARCHAR(50) NOT NULL DEFAULT 'REVIEWED',
+	notes VARCHAR(500),
+
+	CONSTRAINT uq_audit_log_reviews_auditor UNIQUE (audit_log_id, reviewed_by_auditor_id),
+	CONSTRAINT fk_audit_log_reviews_log
+		FOREIGN KEY (audit_log_id)
+		REFERENCES audit.audit_log(audit_log_id)
+		ON DELETE RESTRICT
+);
+
 CREATE TABLE audit.audit_export (
 	export_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 	start_audit_log_id UUID,
@@ -146,8 +161,14 @@ CREATE TABLE audit.audit_export (
 	export_time TIMESTAMPTZ NOT NULL DEFAULT now(),
 	exported_by_auditor_id UUID NOT NULL,
 	filter_hash CHAR(64),
+	purpose VARCHAR(120) NOT NULL DEFAULT 'Audit evidence export',
+	case_ref VARCHAR(80),
+	filter_json JSONB NOT NULL DEFAULT '{}'::jsonb,
 	entry_count INT NOT NULL DEFAULT 0,
+	signature_count INT NOT NULL DEFAULT 0,
+	anchor_count INT NOT NULL DEFAULT 0,
 	export_file_hash CHAR(64) NOT NULL,
+	export_signature VARCHAR(256),
 	export_format audit.export_format NOT NULL,
 	export_status audit.export_status NOT NULL DEFAULT 'PENDING',
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

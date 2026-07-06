@@ -1,5 +1,5 @@
 import { auditEvents, backupCodes, notifications, recipients, transactions, wallets } from "../mocks/appFixtures";
-import { apiRequest } from "./apiClient";
+import { apiFileRequest, apiRequest } from "./apiClient";
 import { RiskLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
 
 function assertMockMode() {
@@ -14,7 +14,7 @@ function delay<T>(value: T, ms = 70): Promise<T> {
 
 let mutableNotifications = structuredClone(notifications);
 let mutableExports = [
-  { reference: "EXP-2026-001", purpose: "Quarterly compliance review", records: 142, created: "2026-06-20", expires: "2026-07-20", status: "Ready" },
+  { exportId: "exp-test-001", reference: "EXP-2026-001", requestedBy: "AUD-0001", purpose: "Quarterly compliance review", dateRange: "All", records: 142, created: "2026-06-20", expires: "2026-07-20", status: "READY" },
 ];
 
 export const userDashboardService = {
@@ -494,9 +494,12 @@ export interface AuditOverview {
 interface AuditLogListResponse {
   items: AuditEvent[];
   total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface AuditVerificationRecord {
+  verificationId: string;
   reference: string;
   startedBy: string;
   scope: string;
@@ -507,7 +510,42 @@ export interface AuditVerificationRecord {
   failedSequence: string;
 }
 
+export interface AuditIntegrityLiveSummary {
+  totalEntries: number;
+  firstSequence: number | null;
+  latestSequence: number | null;
+  firstTimestamp: string | null;
+  latestTimestamp: string | null;
+  anchoredEntries: number;
+  anchorCount: number;
+  lastVerification: AuditVerificationDetail | null;
+  chainStatus: string;
+}
+
+export interface AuditVerificationDetail {
+  verificationId: string;
+  reference: string;
+  firstSequenceNo: number | null;
+  lastSequenceNo: number | null;
+  startedAt: string;
+  completedAt: string | null;
+  checkedLogCount: number;
+  result: string;
+  failedSequenceNo: number | null;
+  remarks: string | null;
+  reportHash: string | null;
+}
+
+export interface AuditVerificationRequest {
+  scopeType: "ENTIRE_CHAIN" | "NEW_SINCE_LAST" | "CUSTOM_RANGE" | "DATE_RANGE";
+  firstSequenceNo?: number | null;
+  lastSequenceNo?: number | null;
+  from?: string | null;
+  to?: string | null;
+}
+
 export interface AuditExportRecord {
+  exportId: string;
   reference: string;
   requestedBy: string;
   purpose: string;
@@ -516,6 +554,64 @@ export interface AuditExportRecord {
   created: string;
   expires: string | null;
   status: string;
+}
+
+export interface AuditExportPreview {
+  recordCount: number;
+  firstSequenceNo: number | null;
+  lastSequenceNo: number | null;
+  signatureCount: number;
+  anchorCount: number;
+  estimatedFileSize: string;
+  selectedFilters: AuditExportRequest;
+}
+
+export interface AuditExportRequest {
+  purpose: string;
+  caseRef?: string | null;
+  from?: string | null;
+  to?: string | null;
+  category?: string | null;
+  severity?: string | null;
+  format?: "JSON";
+}
+
+export interface AuditExportDetail extends AuditExportRecord {
+  caseRef: string | null;
+  signatureCount: number;
+  anchorCount: number;
+  completed: string | null;
+  filterHash: string | null;
+  exportFileHash: string | null;
+  packageJson: string | null;
+}
+
+export interface AuditLogQuery {
+  search?: string;
+  from?: string;
+  to?: string;
+  eventType?: string;
+  severity?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+function queryString(params: Record<string, string | number | undefined | null>) {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
+  });
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+function saveBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export const auditService = {
@@ -567,9 +663,17 @@ export const auditService = {
     }
     return apiRequest<AuditOverview>("/api/audit/overview");
   },
-  getLogs(): Promise<AuditEvent[]> {
-    if (isTestEnv) return delay(auditEvents);
-    return apiRequest<AuditLogListResponse>("/api/audit/logs?pageSize=500").then((response) => response.items);
+  getLogs(params: AuditLogQuery = {}): Promise<AuditLogListResponse> {
+    if (isTestEnv) return delay({ items: auditEvents, total: auditEvents.length, page: params.page ?? 1, pageSize: params.pageSize ?? auditEvents.length });
+    return apiRequest<AuditLogListResponse>(`/api/audit/logs${queryString({
+      search: params.search,
+      from: params.from,
+      to: params.to,
+      eventType: params.eventType,
+      severity: params.severity,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 100,
+    })}`);
   },
   getLog(auditId: string): Promise<AuditEvent> {
     if (isTestEnv) return delay(auditEvents.find((event) => event.id === auditId) ?? auditEvents[0]);
@@ -579,18 +683,64 @@ export const auditService = {
     return apiRequest<AuditEvent>(`/api/audit/logs/${encodeURIComponent(auditId)}/mark-reviewed`, { method: "POST" });
   },
   getVerificationHistory(): Promise<AuditVerificationRecord[]> {
-    if (isTestEnv) return delay([{ reference: "VER-042", startedBy: "AUD-0001", scope: "Entire Chain", range: "1-1056", startTime: "2026-06-27T09:00:00Z", result: "Successful", duration: "18s", failedSequence: "-" }]);
+    if (isTestEnv) return delay([{ verificationId: "ver-test", reference: "VER-042", startedBy: "AUD-0001", scope: "Entire Chain", range: "1-1056", startTime: "2026-06-27T09:00:00Z", result: "Successful", duration: "18s", failedSequence: "-" }]);
     return apiRequest<AuditVerificationRecord[]>("/api/audit/verifications");
   },
-  previewExport: () => delay({ recordCount: 142, sequenceRange: "#914-#1056", signatures: 142, anchors: 4, size: "2.4 MB" }),
-  generateExport: (purpose: string) => {
-    const item = { reference: `EXP-2026-00${mutableExports.length + 1}`, purpose, records: 142, created: "2026-06-28", expires: "2026-07-28", status: "Ready" };
-    mutableExports = [item, ...mutableExports];
-    return delay(item);
+  getIntegritySummary(): Promise<AuditIntegrityLiveSummary> {
+    if (isTestEnv) return delay({
+      totalEntries: 1056,
+      firstSequence: 1,
+      latestSequence: 1056,
+      firstTimestamp: "2026-06-01T00:00:00Z",
+      latestTimestamp: "2026-06-27T09:00:00Z",
+      anchoredEntries: 1056,
+      anchorCount: 42,
+      chainStatus: "Healthy",
+      lastVerification: null,
+    });
+    return apiRequest<AuditIntegrityLiveSummary>("/api/audit/integrity/summary");
+  },
+  runVerification(input: AuditVerificationRequest): Promise<AuditVerificationDetail> {
+    if (isTestEnv) return delay({
+      verificationId: "ver-test-run",
+      reference: "VER-TEST-RUN",
+      firstSequenceNo: 1,
+      lastSequenceNo: 1056,
+      startedAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
+      checkedLogCount: 1056,
+      result: "VALID",
+      failedSequenceNo: null,
+      remarks: `Test verification completed for ${input.scopeType}.`,
+      reportHash: "test-report-hash",
+    });
+    return apiRequest<AuditVerificationDetail, AuditVerificationRequest>("/api/audit/verifications", { method: "POST", body: input });
+  },
+  async downloadVerificationReport(verificationId: string): Promise<void> {
+    if (isTestEnv) return;
+    const file = await apiFileRequest(`/api/audit/verifications/${encodeURIComponent(verificationId)}/report`);
+    saveBlobDownload(file.blob, file.filename);
+  },
+  previewExport(input: AuditExportRequest): Promise<AuditExportPreview> {
+    if (isTestEnv) return delay({ recordCount: 142, firstSequenceNo: 914, lastSequenceNo: 1056, signatureCount: 142, anchorCount: 4, estimatedFileSize: "2.4 MB", selectedFilters: input });
+    return apiRequest<AuditExportPreview>(`/api/audit/exports/preview${queryString({ ...input })}`);
+  },
+  generateExport: (input: AuditExportRequest) => {
+    if (isTestEnv) {
+      const item = { exportId: `exp-test-${mutableExports.length + 1}`, reference: `EXP-2026-00${mutableExports.length + 1}`, requestedBy: "AUD-0001", purpose: input.purpose, dateRange: "All", records: 142, created: "2026-06-28", expires: "2026-07-28", status: "READY" };
+      mutableExports = [item, ...mutableExports];
+      return delay(item);
+    }
+    return apiRequest<AuditExportDetail, AuditExportRequest>("/api/audit/exports", { method: "POST", body: input });
   },
   getExports(): Promise<AuditExportRecord[]> {
-    if (isTestEnv) return delay(mutableExports.map((item) => ({ ...item, requestedBy: "AUD-0001", dateRange: "All" })));
+    if (isTestEnv) return delay(mutableExports);
     return apiRequest<AuditExportRecord[]>("/api/audit/exports");
+  },
+  async downloadExport(exportId: string): Promise<void> {
+    if (isTestEnv) return;
+    const file = await apiFileRequest(`/api/audit/exports/${encodeURIComponent(exportId)}/download`);
+    saveBlobDownload(file.blob, file.filename);
   },
 };
 

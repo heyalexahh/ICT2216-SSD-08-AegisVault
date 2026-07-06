@@ -92,3 +92,25 @@ export async function apiRequest<TResponse, TBody = unknown>(
 
   return (await response.json()) as TResponse;
 }
+
+export async function apiFileRequest(path: string): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+  });
+
+  if (!response.ok) {
+    if (response.status === 401 && !AUTH_PATHS_ALLOWED_401.includes(path)) {
+      unauthorizedHandler?.();
+    }
+    throw new ApiError(response.status === 404 ? "The requested file is not available." : "The download could not be completed.", response.status);
+  }
+
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="?([^"]+)"?/i.exec(disposition);
+  return {
+    blob: await response.blob(),
+    filename: match?.[1] ?? "aegisvault-audit-download.json",
+  };
+}

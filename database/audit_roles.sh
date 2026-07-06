@@ -42,10 +42,12 @@ GRANT SELECT ON audit.audit_log TO audit_writer;
 GRANT SELECT ON audit.audit_anchor TO audit_writer;
 GRANT SELECT ON audit.audit_export TO audit_writer;
 GRANT SELECT ON audit.audit_verification TO audit_writer;
+GRANT SELECT ON audit.audit_log_reviews TO audit_writer;
 GRANT INSERT ON audit.audit_log TO audit_writer;
 GRANT INSERT ON audit.audit_anchor TO audit_writer;
-GRANT INSERT ON audit.audit_export TO audit_writer;
+GRANT INSERT, UPDATE ON audit.audit_export TO audit_writer;
 GRANT INSERT ON audit.audit_verification TO audit_writer;
+GRANT INSERT, UPDATE ON audit.audit_log_reviews TO audit_writer;
 
 GRANT SELECT ON ALL TABLES IN SCHEMA audit TO audit_reader;
 

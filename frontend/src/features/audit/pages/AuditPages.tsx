@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   Anchor,
@@ -46,6 +46,52 @@ function formatMaybeDate(value: string | null | undefined) {
 
 function displaySequence(value?: number | null) {
   return value ? `#${value.toLocaleString()}` : "-";
+}
+
+type SortDirection = "asc" | "desc";
+type SortState = { key: string | null; direction: SortDirection | null };
+
+function nextSortState(current: SortState, key: string): SortState {
+  if (current.key !== key) return { key, direction: "asc" };
+  if (current.direction === "asc") return { key, direction: "desc" };
+  return { key: null, direction: null };
+}
+
+function normalizeSortValue(value: string | number | null | undefined) {
+  if (typeof value === "number") return value;
+  if (!value) return "";
+  const date = Date.parse(value);
+  if (!Number.isNaN(date)) return date;
+  const number = Number(String(value).replace(/[^\d.-]/g, ""));
+  if (Number.isFinite(number) && /\d/.test(String(value))) return number;
+  return String(value).toLowerCase();
+}
+
+function useSortableRows<T>(rows: T[], sort: SortState, accessors: Record<string, (row: T) => string | number | null | undefined>) {
+  return useMemo(() => {
+    if (!sort.key || !sort.direction) return rows;
+    const accessor = accessors[sort.key];
+    if (!accessor) return rows;
+    return [...rows].sort((left, right) => {
+      const leftValue = normalizeSortValue(accessor(left));
+      const rightValue = normalizeSortValue(accessor(right));
+      if (leftValue < rightValue) return sort.direction === "asc" ? -1 : 1;
+      if (leftValue > rightValue) return sort.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [accessors, rows, sort.direction, sort.key]);
+}
+
+function SortableTh({ label, sortKey, sort, onSort, className }: { label: string; sortKey: string; sort: SortState; onSort: (key: string) => void; className?: string }) {
+  const active = sort.key === sortKey && sort.direction;
+  return (
+    <th className={className}>
+      <button className={`table-sort-button ${active ? "active" : ""}`} type="button" onClick={() => onSort(sortKey)}>
+        {label}
+        <span aria-hidden="true">{active === "asc" ? "▲" : active === "desc" ? "▼" : "↕"}</span>
+      </button>
+    </th>
+  );
 }
 
 export function AuditOverviewPage() {
@@ -96,23 +142,43 @@ export function AuditLogsPage() {
   const [appliedFilters, setAppliedFilters] = useState<AuditLogFilters>(filters);
   const [exportFormat, setExportFormat] = useState<"CSV" | "JSON">("CSV");
   const [exportScope, setExportScope] = useState<"Current Page" | "All Results">("Current Page");
+  const [searchText, setSearchText] = useState("");
   const [datePreset, setDatePreset] = useState("7d");
   const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
   const [rows, setRows] = useState<AuditEvent[] | null>(null);
-  useEffect(() => { void auditService.getLogs().then(setRows); }, []);
+  const [totalRows, setTotalRows] = useState(0);
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [appliedFilters, datePreset, rowsPerPage, searchText]);
+
+  useEffect(() => {
+    const now = new Date();
+    const from = appliedFilters.from || (datePreset === "24h"
+      ? new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString()
+      : datePreset === "7d"
+        ? new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString()
+        : datePreset === "30d"
+          ? new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
+          : undefined);
+    void auditService.getLogs({
+      search: searchText,
+      from,
+      to: appliedFilters.to || undefined,
+      severity: appliedFilters.severity || undefined,
+      eventType: appliedFilters.eventType || undefined,
+      page: currentPage,
+      pageSize: rowsPerPage,
+    }).then((response) => {
+      setRows(response.items);
+      setTotalRows(response.total);
+    });
+  }, [appliedFilters, currentPage, datePreset, rowsPerPage, searchText]);
   if (!rows) return <LoadingSkeleton rows={8} />;
   const eventTypes = Array.from(new Set(rows.map((event) => event.eventType)));
-  const filteredRows = rows.filter((event) => {
-    const eventDate = event.timestamp.slice(0, 10);
-    return (
-      (!appliedFilters.from || eventDate >= appliedFilters.from) &&
-      (!appliedFilters.to || eventDate <= appliedFilters.to) &&
-      (!appliedFilters.severity || event.severity === appliedFilters.severity) &&
-      (!appliedFilters.eventType || event.eventType === appliedFilters.eventType)
-    );
-  });
-  const pageRows = filteredRows.slice(0, rowsPerPage);
+  const filteredRows = rows;
+  const pageRows = rows;
 
   function applyFilters() {
     setAppliedFilters(filters);
@@ -162,7 +228,7 @@ export function AuditLogsPage() {
   return (
     <div className="audit-logs-page">
       <div className="audit-log-toolbar">
-        <label className="wallet-search"><Search size={18} /><input aria-label="Search audit logs" placeholder="Search actor, event type, seq..." /></label>
+        <label className="wallet-search"><Search size={18} /><input aria-label="Search audit logs" placeholder="Search actor, event type, seq..." value={searchText} onChange={(event) => setSearchText(event.target.value)} /></label>
         <button className="history-filter-button" type="button" onClick={() => setFiltersOpen(true)}><Filter size={18} /> Filters</button>
         <button className="history-filter-button export" type="button" onClick={() => setExportOpen(true)}><Download size={16} /> Export Results</button>
         <select className="audit-toolbar-select" aria-label="Date filter" value={datePreset} onChange={(event) => setDatePreset(event.target.value)}>
@@ -177,8 +243,8 @@ export function AuditLogsPage() {
           <option value="50">50 rows</option>
         </select>
       </div>
-      <p><strong>{filteredRows.length}</strong> events matched</p>
-      <AuditTablePanel title="Audit Log Results" rows={pageRows} totalRows={filteredRows.length} logs />
+      <p><strong>{totalRows}</strong> events matched</p>
+      <AuditTablePanel title="Audit Log Results" rows={pageRows} totalRows={totalRows} logs page={currentPage} pageSize={rowsPerPage} onPageChange={setCurrentPage} />
 
       {filtersOpen && (
         <div className="history-drawer-backdrop" role="presentation" onClick={() => setFiltersOpen(false)}>
@@ -254,9 +320,14 @@ export function AuditLogsPage() {
 export function AuditEventDetailsPage() {
   const { auditId } = useParams();
   const [event, setEvent] = useState<AuditEvent | null>(null);
-  const [verified, setVerified] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  useEffect(() => { void auditService.getLog(auditId ?? "").then(setEvent); }, [auditId]);
+  useEffect(() => {
+    void auditService.getLog(auditId ?? "").then((loaded) => {
+      setEvent(loaded);
+      setReviewed(loaded.review === "Reviewed");
+    });
+  }, [auditId]);
   if (!event) return <LoadingSkeleton rows={5} />;
   const auditEvent = event;
 
@@ -265,14 +336,14 @@ export function AuditEventDetailsPage() {
     setToast(`${label} copied.`);
   }
 
-  async function verifyEvent() {
+  async function markEventReviewed() {
     const updated = await auditService.markReviewed(auditEvent.id);
     setEvent(updated);
-    setVerified(true);
-    setToast(`Audit #${auditEvent.sequence} verified and marked correct.`);
+    setReviewed(true);
+    setToast(`Audit #${auditEvent.sequence} marked as reviewed.`);
   }
 
-  const verificationStatus = verified ? "Verified" : auditEvent.chain;
+  const verificationStatus = auditEvent.chain;
 
   return (
     <div className="audit-detail-page">
@@ -288,8 +359,8 @@ export function AuditEventDetailsPage() {
           <h2>Audit Event #{auditEvent.sequence}</h2>
           <p>{auditEvent.category} event for {auditEvent.target.toLowerCase()} review.</p>
         </div>
-        <button className="audit-verify-button" type="button" onClick={verifyEvent}>
-          <ShieldCheck size={17} /> {verified ? "Marked Correct" : "Verify & Mark Correct"}
+        <button className="audit-verify-button" type="button" disabled={reviewed} onClick={markEventReviewed}>
+          <ShieldCheck size={17} /> {reviewed ? "Reviewed" : "Mark as Reviewed"}
         </button>
       </section>
 
@@ -344,12 +415,16 @@ export function ChainIntegrityPage() {
   const [state, setState] = useState<"idle" | "in-progress" | "completed">("idle");
   const [progress, setProgress] = useState(0);
   const [scope, setScope] = useState("Entire Chain");
-  const [dateFrom, setDateFrom] = useState("2026-06-01");
-  const [dateTo, setDateTo] = useState("2026-06-27");
-  const entriesVerified = Math.round(1056 * progress / 100);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [summary, setSummary] = useState<Awaited<ReturnType<typeof auditService.getIntegritySummary>> | null>(null);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof auditService.runVerification>> | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  useEffect(() => { void auditService.getIntegritySummary().then(setSummary); }, [refreshKey]);
+  const entriesVerified = Math.round((summary?.totalEntries ?? 0) * progress / 100);
   const signaturesVerified = entriesVerified;
   const hashLinks = Math.max(0, entriesVerified - 1);
-  const anchors = Math.round(42 * progress / 100);
+  const anchors = Math.round((summary?.anchorCount ?? 0) * progress / 100);
 
   useEffect(() => {
     if (state !== "in-progress") return undefined;
@@ -360,22 +435,37 @@ export function ChainIntegrityPage() {
   }, [state]);
 
   useEffect(() => {
-    if (state === "in-progress" && progress >= 100) {
+    if (state === "in-progress" && progress >= 100 && result) {
       const timer = window.setTimeout(() => setState("completed"), 280);
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [progress, state]);
+  }, [progress, result, state]);
 
-  function handleVerificationAction() {
+  async function handleVerificationAction() {
     if (state === "completed") {
       setProgress(0);
+      setResult(null);
       setState("idle");
       return;
     }
     setProgress(0);
     setState("in-progress");
+    const scopeType = scope === "New Since Last" ? "NEW_SINCE_LAST" : scope === "Custom Range" ? "CUSTOM_RANGE" : scope === "Date Range" ? "DATE_RANGE" : "ENTIRE_CHAIN";
+    const verification = await auditService.runVerification({
+      scopeType,
+      from: scope === "Date Range" && dateFrom ? new Date(`${dateFrom}T00:00:00`).toISOString() : null,
+      to: scope === "Date Range" && dateTo ? new Date(`${dateTo}T23:59:59`).toISOString() : null,
+    });
+    setResult(verification);
+    setProgress(100);
+    setRefreshKey((key) => key + 1);
   }
+
+  if (!summary) return <LoadingSkeleton rows={6} />;
+  const success = result?.result === "VALID";
+  const completedTitle = success ? "Chain Integrity Confirmed" : result?.result === "INCOMPLETE_RANGE" ? "No Audit Entries Available" : "Integrity Issue Detected";
+  const completedCopy = success ? "All selected entries, signatures, hash links and anchors verified successfully." : result?.remarks ?? "The selected audit range did not pass verification.";
 
   return (
     <div className="audit-narrow-page chain-integrity-page">
@@ -383,20 +473,62 @@ export function ChainIntegrityPage() {
         <h2><Shield size={22} /> Verification Scope</h2>
         <div className="chain-tabs">{["Entire Chain", "New Since Last", "Custom Range", "Date Range"].map((tab) => <button className={scope === tab ? "active" : ""} type="button" key={tab} onClick={() => setScope(tab)}>{tab}</button>)}</div>
         {scope === "Date Range" && <div className="chain-date-range"><DatePickerButton label="From date" value={dateFrom} onChange={setDateFrom} /><DatePickerButton label="To date" value={dateTo} onChange={setDateTo} /></div>}
-        {state === "idle" && <div className="chain-summary chain-state-card"><h3>Pre-Verification Summary</h3><div>{["Entries to Verify|1,056", "First Sequence|#1", "Last Sequence|#1056", "Anchors Involved|42", "Est. Duration|~2 min 10s"].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div><p>Last successful verification: 2026-06-27 09:00:00 · Ref VER-2026062700</p></div>}
-        <button className="security-primary" type="button" onClick={handleVerificationAction}>{state === "completed" ? "Verify Again" : "Start Verification"}</button>
+        {state === "idle" && <div className="chain-summary chain-state-card"><h3>Pre-Verification Summary</h3><div>{[
+          `Entries to Verify|${formatCount(summary.totalEntries)}`,
+          `First Sequence|${displaySequence(summary.firstSequence)}`,
+          `Last Sequence|${displaySequence(summary.latestSequence)}`,
+          `Anchors Involved|${formatCount(summary.anchorCount)}`,
+          `Last Verification|${summary.lastVerification?.reference ?? "None"}`,
+        ].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div><p>Latest audit row: {formatMaybeDate(summary.latestTimestamp)}. Original audit records remain read-only.</p></div>}
+        <button className="security-primary" type="button" disabled={state === "in-progress"} onClick={() => void handleVerificationAction()}>{state === "completed" ? "Verify Again" : state === "in-progress" ? "Verifying..." : "Start Verification"}</button>
       </section>
-      {state === "in-progress" && <section className="panel verification-progress chain-state-card"><h2>Verification In Progress</h2><div><span>Checking sequence #{Math.max(1, entriesVerified)}</span><span>{progress}% · live</span></div><progress max={100} value={progress} /><p className="sr-only">Current verification progress {progress}%</p><div className="chain-progress-grid">{[`Entries Verified|${entriesVerified.toLocaleString()}`, `Signatures Verified|${signaturesVerified.toLocaleString()}`, `Hash Links|${hashLinks.toLocaleString()}`, `Anchors|${anchors}`].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div></section>}
-      {state === "completed" && <section className="panel chain-success-card chain-state-card"><div><Check size={30} /><div><h2>Chain Integrity Confirmed</h2><p>All entries, signatures, hash links and anchors verified successfully.</p></div><button type="button"><Download size={18} /> Download Report</button></div><div className="chain-progress-grid">{["Entries Verified|1,056", "Signatures|1,056", "Anchors Verified|42", "Verification Ref|VER-MQW2EMZV"].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div><p>Completed: 3:55 PM · No modifications were made to any audit records.</p></section>}
-      <VerificationHistory />
+      {state === "in-progress" && <section className="panel verification-progress chain-state-card"><h2>Verification In Progress</h2><div><span>Current sequence #{Math.max(1, entriesVerified)}</span><span>{progress}% · live</span></div><progress max={100} value={progress} /><p className="sr-only">Current verification progress {progress}%</p><div className="chain-progress-grid">{[`Entries Verified|${entriesVerified.toLocaleString()}`, `Signatures Verified|${signaturesVerified.toLocaleString()}`, `Hash Links|${hashLinks.toLocaleString()}`, `Anchors|${anchors}`].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div></section>}
+      {state === "completed" && result && <section className={`panel chain-success-card chain-state-card ${success ? "" : "failed"}`}><div>{success ? <Check size={30} /> : <ShieldAlert size={30} />}<div><h2>{completedTitle}</h2><p>{completedCopy}</p></div><button type="button" onClick={() => void auditService.downloadVerificationReport(result.verificationId)}><Download size={18} /> Download Report</button></div><div className="chain-progress-grid">{[
+        `Entries Verified|${formatCount(result.checkedLogCount)}`,
+        `Signatures|${formatCount(result.checkedLogCount)}`,
+        `Anchors Verified|${formatCount(summary.anchorCount)}`,
+        `Verification Ref|${result.reference}`,
+      ].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div><p>Completed: {formatMaybeDate(result.completedAt)}. No modifications were made to any audit records.</p></section>}
+      <VerificationHistory refreshKey={refreshKey} />
     </div>
   );
 }
 export function ExportEvidencePage() {
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof auditService.previewExport>> | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [dateFrom, setDateFrom] = useState("2026-06-01");
-  const [dateTo, setDateTo] = useState("2026-06-27");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [category, setCategory] = useState("");
+  const [severity, setSeverity] = useState("");
+  const [purpose, setPurpose] = useState("Audit evidence export");
+  const [caseRef, setCaseRef] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const exportRequest = {
+    purpose,
+    caseRef: caseRef || null,
+    from: dateFrom ? new Date(`${dateFrom}T00:00:00`).toISOString() : null,
+    to: dateTo ? new Date(`${dateTo}T23:59:59`).toISOString() : null,
+    category: category || null,
+    severity: severity || null,
+    format: "JSON" as const,
+  };
+  async function loadPreview() {
+    try {
+      setPreview(await auditService.previewExport(exportRequest));
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Unable to preview audit export.");
+    }
+  }
+  async function generateExport() {
+    try {
+      const exportRow = await auditService.generateExport(exportRequest);
+      setPreview(null);
+      setRefreshKey((key) => key + 1);
+      setToast(`${exportRow.reference} generated.`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Unable to generate audit export.");
+    }
+  }
   return (
     <div className="audit-narrow-page export-evidence-page">
       {!preview ? (
@@ -405,21 +537,19 @@ export function ExportEvidencePage() {
           <div className="export-form-grid">
             <DatePickerButton label="Date Range - From" value={dateFrom} onChange={setDateFrom} />
             <DatePickerButton label="Date Range - To" value={dateTo} onChange={setDateTo} />
-            <label>Sequence - From<input defaultValue="800" /></label>
-            <label>Sequence - To<input defaultValue="1056" /></label>
-            <label>Event Category<input /></label>
-            <label>Minimum Severity<input /></label>
-            <label>Export Purpose *<input placeholder="e.g. Compliance audit Q2 2026" /></label>
-            <label>Case / Reference Number<input placeholder="Optional" /></label>
+            <label>Event Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option><option>Authentication</option><option>Wallet Management</option><option>Trusted Recipients</option><option>Transaction Risk</option><option>Audit Export</option><option>Chain Integrity</option><option>Audit Access</option><option>System</option></select></label>
+            <label>Minimum Severity<select value={severity} onChange={(event) => setSeverity(event.target.value)}><option value="">All severities</option><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option><option value="CRITICAL">Critical</option></select></label>
+            <label>Export Purpose *<input value={purpose} onChange={(event) => setPurpose(event.target.value)} placeholder="e.g. Compliance audit Q2 2026" /></label>
+            <label>Case / Reference Number<input value={caseRef} onChange={(event) => setCaseRef(event.target.value)} placeholder="Optional" /></label>
           </div>
           <div className="export-includes">
             <strong>Export package includes:</strong>
             {["Audit entries", "Ed25519 signatures", "Export manifest", "Entry hashes", "Signing-key information", "Export hash", "Previous-hash links", "Anchor records", "Verification instructions"].map((item) => <span key={item}>{item}</span>)}
           </div>
-          <button className="security-primary" type="button" onClick={() => setPreview(true)}><ArrowRight size={16} /> Preview Export</button>
+          <button className="security-primary" type="button" onClick={() => void loadPreview()}><ArrowRight size={16} /> Preview Export</button>
         </section>
-      ) : <ExportPreview onBack={() => setPreview(false)} onGenerate={() => setToast("EXP-2026062701 generated.")} />}
-      <ExportHistory />
+      ) : <ExportPreview preview={preview} request={exportRequest} onBack={() => setPreview(null)} onGenerate={() => void generateExport()} />}
+      <ExportHistory refreshKey={refreshKey} />
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </div>
   );
@@ -439,8 +569,52 @@ function AuditMetric({ title, value, detail, icon, chip, tone = "success" }: { t
   return <article className={`panel audit-metric ${tone}`}><div><span>{icon}</span><b>{chip}</b></div><p>{title}</p><strong>{value}</strong><small>{detail}</small><Link to="/audit/logs">View log <ArrowRight size={13} /></Link></article>;
 }
 
-function AuditTablePanel({ title, rows, attention = false, logs = false, totalRows = rows.length }: { title: string; rows: AuditEvent[]; attention?: boolean; logs?: boolean; totalRows?: number }) {
+function AuditTablePanel({
+  title,
+  rows,
+  attention = false,
+  logs = false,
+  totalRows = rows.length,
+  page = 1,
+  pageSize = rows.length || 1,
+  onPageChange,
+}: {
+  title: string;
+  rows: AuditEvent[];
+  attention?: boolean;
+  logs?: boolean;
+  totalRows?: number;
+  page?: number;
+  pageSize?: number;
+  onPageChange?: (page: number) => void;
+}) {
   const [marked, setMarked] = useState(() => new Set(rows.filter((event) => event.review === "Reviewed").map((event) => event.id)));
+  useEffect(() => {
+    setMarked((current) => {
+      const next = new Set(current);
+      rows.filter((event) => event.review === "Reviewed").forEach((event) => next.add(event.id));
+      return next;
+    });
+  }, [rows]);
+  const [sort, setSort] = useState<SortState>({ key: null, direction: null });
+  const totalPages = Math.max(1, Math.ceil(totalRows / Math.max(1, pageSize)));
+  const pageButtons = Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
+    const start = Math.max(1, Math.min(page - 2, totalPages - 4));
+    return start + index;
+  });
+  const sortedRows = useSortableRows(rows, sort, {
+    sequence: (event) => event.sequence,
+    timestamp: (event) => event.timestamp,
+    actor: (event) => event.actor,
+    role: (event) => event.role,
+    eventType: (event) => event.eventType,
+    category: (event) => event.category,
+    target: (event) => event.target,
+    severity: (event) => event.severity,
+    result: (event) => event.result,
+    chain: (event) => event.chain,
+    review: (event) => event.review,
+  });
   async function markReviewed(eventId: string) {
     setMarked((current) => new Set(current).add(eventId));
     await auditService.markReviewed(eventId);
@@ -454,10 +628,23 @@ function AuditTablePanel({ title, rows, attention = false, logs = false, totalRo
       <div className="audit-table-scroll">
         <table>
           <thead>
-            <tr><th>Seq</th><th>Timestamp</th><th>Actor</th><th>Role</th><th>Event Type</th><th>Category</th><th>Target</th><th>Severity</th><th>Result</th><th>Chain</th><th>Review</th><th></th></tr>
+            <tr>
+              <SortableTh label="Seq" sortKey="sequence" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Timestamp" sortKey="timestamp" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Actor" sortKey="actor" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Role" sortKey="role" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Event Type" sortKey="eventType" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Category" sortKey="category" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Target" sortKey="target" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Severity" sortKey="severity" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Result" sortKey="result" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Chain" sortKey="chain" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <SortableTh label="Review" sortKey="review" sort={sort} onSort={(key) => setSort((current) => nextSortState(current, key))} />
+              <th></th>
+            </tr>
           </thead>
           <tbody>
-            {rows.map((event) => {
+            {sortedRows.map((event) => {
               const reviewed = marked.has(event.id);
               const [date, time] = event.timestamp.split(" ");
               const chainTone = event.chain === "Verified" ? "verified" : event.chain === "Failed" ? "failed" : "pending";
@@ -481,7 +668,7 @@ function AuditTablePanel({ title, rows, attention = false, logs = false, totalRo
           </tbody>
         </table>
       </div>
-      {logs && <div className="history-pagination"><span>{rows.length} shown | {totalRows} results</span><div><button><ChevronLeft size={16} /></button><button className="active">1</button><button>2</button><button><ChevronRight size={16} /></button></div></div>}
+      {logs && <div className="history-pagination"><span>{sortedRows.length} shown | {totalRows} results</span><div><button type="button" disabled={page <= 1} onClick={() => onPageChange?.(page - 1)}><ChevronLeft size={16} /></button>{pageButtons.map((pageNumber) => <button key={pageNumber} className={pageNumber === page ? "active" : ""} type="button" onClick={() => onPageChange?.(pageNumber)}>{pageNumber}</button>)}<button type="button" disabled={page >= totalPages} onClick={() => onPageChange?.(page + 1)}><ChevronRight size={16} /></button></div></div>}
     </section>
   );
 }
@@ -491,15 +678,33 @@ function AuditSeverityBadge({ severity }: { severity: SeverityLevel }) {
   return <span className={`audit-severity ${tone}`}>{severity}</span>;
 }
 
-function VerificationHistory() {
+function VerificationHistory({ refreshKey = 0 }: { refreshKey?: number }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof auditService.getVerificationHistory>> | null>(null);
-  useEffect(() => { void auditService.getVerificationHistory().then(setRows); }, []);
+  const [sort, setSort] = useState<SortState>({ key: null, direction: null });
+  useEffect(() => { void auditService.getVerificationHistory().then(setRows); }, [refreshKey]);
+  const sortedRows = useSortableRows(rows ?? [], sort, {
+    reference: (row) => row.reference,
+    startedBy: (row) => row.startedBy,
+    scope: (row) => row.scope,
+    range: (row) => row.range,
+    startTime: (row) => row.startTime,
+    duration: (row) => row.duration,
+    result: (row) => row.result,
+    failedSequence: (row) => row.failedSequence,
+  });
   if (!rows) return <LoadingSkeleton rows={4} />;
-  return <section className="panel verification-history"><div className="audit-section-head"><h2>Verification History</h2><ChevronDown size={18} /></div><table><thead><tr><th>Reference</th><th>Started By</th><th>Scope</th><th>Range</th><th>Start Time</th><th className="metric">Duration</th><th>Result</th><th className="metric">Failed Seq</th><th>Report</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={9}>No verification records found in audit.audit_verification.</td></tr> : rows.map((row) => <tr key={row.reference}><td>{row.reference}</td><td>{row.startedBy}</td><td>{row.scope}</td><td>{row.range}</td><td>{formatMaybeDate(row.startTime)}</td><td className="metric">{row.duration}</td><td className={row.result === "Failed" ? "danger-text" : "success-text"}>{row.result}</td><td className="metric">{row.failedSequence}</td><td><button className="link-button">View</button></td></tr>)}</tbody></table></section>;
+  const sortColumn = (key: string) => setSort((current) => nextSortState(current, key));
+  return <section className="panel verification-history"><div className="audit-section-head"><h2>Verification History</h2><ChevronDown size={18} /></div><table><thead><tr><SortableTh label="Reference" sortKey="reference" sort={sort} onSort={sortColumn} /><SortableTh label="Started By" sortKey="startedBy" sort={sort} onSort={sortColumn} /><SortableTh label="Scope" sortKey="scope" sort={sort} onSort={sortColumn} /><SortableTh label="Range" sortKey="range" sort={sort} onSort={sortColumn} /><SortableTh label="Start Time" sortKey="startTime" sort={sort} onSort={sortColumn} /><SortableTh label="Duration" sortKey="duration" sort={sort} onSort={sortColumn} className="metric" /><SortableTh label="Result" sortKey="result" sort={sort} onSort={sortColumn} /><SortableTh label="Failed Seq" sortKey="failedSequence" sort={sort} onSort={sortColumn} className="metric" /><th>Report</th></tr></thead><tbody>{sortedRows.length === 0 ? <tr><td colSpan={9}>No verification records found in audit.audit_verification.</td></tr> : sortedRows.map((row) => <tr key={row.reference}><td>{row.reference}</td><td>{row.startedBy}</td><td>{row.scope}</td><td>{row.range}</td><td>{formatMaybeDate(row.startTime)}</td><td className="metric">{row.duration}</td><td className={row.result === "Passed" ? "success-text" : "danger-text"}>{row.result}</td><td className="metric">{row.failedSequence}</td><td><button className="link-button" type="button" onClick={() => void auditService.downloadVerificationReport(row.verificationId)}>Download</button></td></tr>)}</tbody></table></section>;
 }
 
-function ExportPreview({ onBack, onGenerate }: { onBack: () => void; onGenerate: () => void }) {
-  return <section className="panel export-preview-card"><h2>Export Preview</h2><div className="export-preview-metrics">{["Records|257", "Sequence Range|#800-1056", "Signatures|257", "Anchors|10", "File Size|46 KB"].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div><dl><dt>Purpose</dt><dd>Compliance audit Q2 2026</dd><dt>Case Ref</dt><dd>-</dd><dt>Date Range</dt><dd>2026-06-01 to 2026-06-27</dd><dt>Category</dt><dd>All</dd><dt>Severity</dt><dd>All</dd></dl><p className="submit-notice warning"><ShieldAlert size={16} /> This export will itself be recorded as an audit event. Download links expire after 30 days.</p><div className="submit-actions"><button className="submit-secondary" onClick={onBack}>Back</button><button className="submit-primary" onClick={onGenerate}><Shield size={16} /> Generate Tamper-Evident Export</button></div></section>;
+function ExportPreview({ preview, request, onBack, onGenerate }: { preview: Awaited<ReturnType<typeof auditService.previewExport>>; request: { purpose: string; caseRef?: string | null; from?: string | null; to?: string | null; category?: string | null; severity?: string | null }; onBack: () => void; onGenerate: () => void }) {
+  return <section className="panel export-preview-card"><h2>Export Preview</h2><div className="export-preview-metrics">{[
+    `Records|${formatCount(preview.recordCount)}`,
+    `Sequence Range|${displaySequence(preview.firstSequenceNo)}-${displaySequence(preview.lastSequenceNo)}`,
+    `Signatures|${formatCount(preview.signatureCount)}`,
+    `Anchors|${formatCount(preview.anchorCount)}`,
+    `File Size|${preview.estimatedFileSize}`,
+  ].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div><dl><dt>Purpose</dt><dd>{request.purpose}</dd><dt>Case Ref</dt><dd>{request.caseRef || "-"}</dd><dt>Date Range</dt><dd>{request.from ? formatMaybeDate(request.from) : "Earliest"} to {request.to ? formatMaybeDate(request.to) : "Latest"}</dd><dt>Category</dt><dd>{request.category || "All"}</dd><dt>Severity</dt><dd>{request.severity || "All"}</dd></dl><p className="submit-notice warning"><ShieldAlert size={16} /> This export will itself be recorded as an audit event. Download links expire after 30 days.</p><div className="submit-actions"><button className="submit-secondary" onClick={onBack}>Back</button><button className="submit-primary" onClick={onGenerate}><Shield size={16} /> Generate Tamper-Evident Export</button></div></section>;
 }
 
 function DatePickerButton({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
@@ -523,11 +728,23 @@ function DatePickerButton({ label, value, onChange }: { label: string; value: st
   );
 }
 
-function ExportHistory() {
+function ExportHistory({ refreshKey = 0 }: { refreshKey?: number }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof auditService.getExports>> | null>(null);
-  useEffect(() => { void auditService.getExports().then(setRows); }, []);
+  const [sort, setSort] = useState<SortState>({ key: null, direction: null });
+  useEffect(() => { void auditService.getExports().then(setRows); }, [refreshKey]);
+  const sortedRows = useSortableRows(rows ?? [], sort, {
+    reference: (row) => row.reference,
+    requestedBy: (row) => row.requestedBy,
+    purpose: (row) => row.purpose,
+    dateRange: (row) => row.dateRange,
+    records: (row) => row.records,
+    created: (row) => row.created,
+    expires: (row) => row.expires,
+    status: (row) => row.status,
+  });
   if (!rows) return <LoadingSkeleton rows={4} />;
-  return <section className="panel export-history"><div className="audit-section-head"><h2>Export History</h2><ChevronDown size={18} /></div><table><thead><tr><th>Reference</th><th>Requested By</th><th>Purpose</th><th>Date Range</th><th className="numeric">Records</th><th>Created</th><th>Expires</th><th>Status</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={8}>No export records found in audit.audit_export.</td></tr> : rows.map((row) => <tr key={row.reference}><td>{row.reference}</td><td>{row.requestedBy}</td><td>{row.purpose}</td><td>{row.dateRange}</td><td className="numeric">{row.records}</td><td>{formatMaybeDate(row.created)}</td><td>{formatMaybeDate(row.expires)}</td><td><span className={`export-status ${row.status.toLowerCase()}`}>{row.status}</span></td></tr>)}</tbody></table></section>;
+  const sortColumn = (key: string) => setSort((current) => nextSortState(current, key));
+  return <section className="panel export-history"><div className="audit-section-head"><h2>Export History</h2><ChevronDown size={18} /></div><table><thead><tr><SortableTh label="Reference" sortKey="reference" sort={sort} onSort={sortColumn} /><SortableTh label="Requested By" sortKey="requestedBy" sort={sort} onSort={sortColumn} /><SortableTh label="Purpose" sortKey="purpose" sort={sort} onSort={sortColumn} /><SortableTh label="Date Range" sortKey="dateRange" sort={sort} onSort={sortColumn} /><SortableTh label="Records" sortKey="records" sort={sort} onSort={sortColumn} className="numeric" /><SortableTh label="Created" sortKey="created" sort={sort} onSort={sortColumn} /><SortableTh label="Expires" sortKey="expires" sort={sort} onSort={sortColumn} /><SortableTh label="Status" sortKey="status" sort={sort} onSort={sortColumn} /><th>Download</th></tr></thead><tbody>{sortedRows.length === 0 ? <tr><td colSpan={9}>No export records found in audit.audit_export.</td></tr> : sortedRows.map((row) => <tr key={row.reference}><td>{row.reference}</td><td>{row.requestedBy}</td><td>{row.purpose}</td><td>{row.dateRange}</td><td className="numeric">{row.records}</td><td>{formatMaybeDate(row.created)}</td><td>{formatMaybeDate(row.expires)}</td><td><span className={`export-status ${row.status.toLowerCase()}`}>{row.status}</span></td><td>{row.status === "READY" ? <button className="link-button" type="button" onClick={() => void auditService.downloadExport(row.exportId)}>Download</button> : "-"}</td></tr>)}</tbody></table></section>;
 }
 
 function AuditLegend({ items }: { items: { label: string; count: number }[] }) {

@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Controls;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using BCrypt.Net;
 using OtpNet;
@@ -18,17 +22,20 @@ namespace AegisVault.Api.Services.App
         private readonly IUserCredentialMapper _credentialMapper;
         private readonly IRateLimitCountersMapper _rateLimitMapper;
         private readonly IDataProtector _totpProtector;
+        private readonly AuditLogControl? _auditLogControl;
 
         public AuthenticationControl(
             IUserAccountMapper userAccountMapper,
             IUserCredentialMapper credentialMapper,
             IRateLimitCountersMapper rateLimitMapper,
-            IDataProtectionProvider dataProtectionProvider)
+            IDataProtectionProvider dataProtectionProvider,
+            AuditLogControl? auditLogControl = null)
         {
             _userAccountMapper = userAccountMapper;
             _credentialMapper = credentialMapper;
             _rateLimitMapper = rateLimitMapper;
             _totpProtector = dataProtectionProvider.CreateProtector("AegisVault.TotpSecret");
+            _auditLogControl = auditLogControl;
         }
 
         public async Task<LoginResult> AuthenticateAsync(string email, string password, string clientIpAddress)
@@ -36,6 +43,11 @@ namespace AegisVault.Api.Services.App
             var user = await _userAccountMapper.FindByUsernameAsync(email);
             if (user == null)
             {
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.MEDIUM, "Password login failed for unknown account.", Guid.Empty, null, AuditTargetType.USER_ACCOUNT, null, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["emailHash"] = Sha256Hex(email.Trim().ToLowerInvariant()),
+                    ["reason"] = "UNKNOWN_USER",
+                });
                 return new LoginResult(false, "Invalid email or password.");
             }
 
@@ -45,6 +57,10 @@ namespace AegisVault.Api.Services.App
 
             if (ipRateLimit.AttemptCount >= 5 || userRateLimit.AttemptCount >= 5)
             {
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Password login blocked by rate limit.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = "RATE_LIMIT",
+                });
                 return new LoginResult(false, "Too many login attempts. Please try again later.");
             }
 
@@ -52,6 +68,10 @@ namespace AegisVault.Api.Services.App
             var credentials = await _credentialMapper.FindCredentialByUserIdAsync(user.UserId);
             if (credentials == null)
             {
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Password login failed because credentials were unavailable.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = "MISSING_CREDENTIALS",
+                });
                 return new LoginResult(false, "Invalid email or password.");
             }
 
@@ -59,6 +79,11 @@ namespace AegisVault.Api.Services.App
             if (credentials.LockedUntil.HasValue && credentials.LockedUntil.Value > DateTimeOffset.UtcNow)
             {
                 var lockoutTimeRemaining = credentials.LockedUntil.Value - DateTimeOffset.UtcNow;
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Password login failed because account is locked.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = "ACCOUNT_LOCKED",
+                    ["lockedUntil"] = credentials.LockedUntil.Value.ToUniversalTime().ToString("O"),
+                });
                 return new LoginResult(false, $"Account is locked. Try again in {lockoutTimeRemaining.TotalMinutes:F0} minutes.");
             }
 
@@ -80,15 +105,29 @@ namespace AegisVault.Api.Services.App
                 {
                     var lockUntil = DateTimeOffset.UtcNow.AddMinutes(15);
                     await _credentialMapper.UpdateLockedUntilAsync(user.UserId, lockUntil);
+                    await TryAuditAsync(AuditEventType.ACCOUNT_LOCKOUT, AuditSeverity.CRITICAL, "Account locked after repeated failed password attempts.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                    {
+                        ["failedLoginCount"] = newFailedCount.ToString(),
+                        ["lockedUntil"] = lockUntil.ToUniversalTime().ToString("O"),
+                    });
                     return new LoginResult(false, "Too many failed attempts. Account locked for 15 minutes.");
                 }
 
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.MEDIUM, "Password login failed.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = "BAD_PASSWORD",
+                    ["failedLoginCount"] = newFailedCount.ToString(),
+                });
                 return new LoginResult(false, "Invalid email or password.");
             }
 
             // 5. Reject disabled or admin-locked accounts with the generic error so account status is never disclosed (FR-6.2, SFR-1.6, SFR-1.16). Checked after password verification so this path is indistinguishable from a wrong password.
             if (user.AccountStatus == AccountStatus.DISABLED || user.AccountStatus == AccountStatus.LOCKED)
             {
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Password login failed because account is not active.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, clientIpAddress, null, new Dictionary<string, string?>
+                {
+                    ["reason"] = user.AccountStatus.ToString(),
+                });
                 return new LoginResult(false, "Invalid email or password.");
             }
 
@@ -211,6 +250,42 @@ namespace AegisVault.Api.Services.App
                 WindowStartAt = DateTimeOffset.UtcNow,
                 ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15)
             };
+        }
+
+        private async Task TryAuditAsync(
+            AuditEventType eventType,
+            AuditSeverity severity,
+            string summary,
+            Guid actorId,
+            string? actorRole,
+            AuditTargetType? targetType,
+            Guid? targetId,
+            string? sourceIp,
+            string? userAgent,
+            IReadOnlyDictionary<string, string?> metadata)
+        {
+            if (_auditLogControl is null) return;
+            try
+            {
+                await _auditLogControl.AppendAsync(new AuditEventRequest(
+                    eventType,
+                    severity,
+                    summary,
+                    new AuditActorContext(actorId, actorRole),
+                    new AuditTargetContext(targetType, targetId),
+                    new AuditMetadataContext(sourceIp, userAgent, null, metadata)),
+                    CancellationToken.None);
+            }
+            catch
+            {
+                // Authentication must not fail-open or fail-closed because audit persistence is briefly unavailable.
+            }
+        }
+
+        private static string Sha256Hex(string value)
+        {
+            var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value));
+            return Convert.ToHexString(bytes).ToLowerInvariant();
         }
     }
 }

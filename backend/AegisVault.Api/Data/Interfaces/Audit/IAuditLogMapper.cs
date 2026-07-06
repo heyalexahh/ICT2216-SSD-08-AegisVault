@@ -19,6 +19,7 @@ public sealed record AuditLogQuery(
     AuditEventType? EventType,
     AuditSeverity? Severity,
     AuditTargetType? TargetType,
+    string? SearchTerm,
     int Page,
     int PageSize);
 

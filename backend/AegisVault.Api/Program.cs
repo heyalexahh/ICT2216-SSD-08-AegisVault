@@ -125,6 +125,12 @@ builder.Services.AddScoped<IAuditLogMapper, AuditLogMapper>();
 builder.Services.AddScoped<IAuditAnchorMapper, AuditAnchorMapper>();
 builder.Services.AddScoped<IAuditExportMapper, AuditExportMapper>();
 builder.Services.AddScoped<IAuditVerificationMapper, AuditVerificationMapper>();
+builder.Services.AddScoped<IAuditHashingService, AuditHashingService>();
+builder.Services.AddScoped<IAuditSigningService, AuditSigningService>();
+builder.Services.AddScoped<AuditCanonicalizer>();
+builder.Services.AddScoped<AuditLogControl>();
+builder.Services.AddScoped<AuditVerificationControl>();
+builder.Services.AddScoped<AuditExportControl>();
 builder.Services.AddScoped<INotificationMapper, NotificationMapper>();
 builder.Services.AddScoped<INotificationSender, NotificationControl>();
 

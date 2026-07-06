@@ -3,6 +3,8 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Controls;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Services.App;
 using BCrypt.Net;
@@ -24,19 +26,22 @@ namespace AegisVault.Api.Controllers
         private readonly UserAccountControl _accountControl;
         private readonly AccountRecoveryControl _recoveryControl;
         private readonly IUserCredentialMapper _credentialMapper;
+        private readonly AuditLogControl _auditLogControl;
 
         public WebPortalController(
             AuthenticationControl authControl,
             UserSessionControl sessionControl,
             UserAccountControl accountControl,
             AccountRecoveryControl recoveryControl,
-            IUserCredentialMapper credentialMapper)
+            IUserCredentialMapper credentialMapper,
+            AuditLogControl auditLogControl)
         {
             _authControl = authControl;
             _sessionControl = sessionControl;
             _accountControl = accountControl;
             _recoveryControl = recoveryControl;
             _credentialMapper = credentialMapper;
+            _auditLogControl = auditLogControl;
         }
 
         // -----------------------------------------
@@ -300,6 +305,11 @@ namespace AegisVault.Api.Controllers
                 : await _recoveryControl.VerifyAndConsumeBackupCodeAsync(pendingUserId, code.Trim().ToUpperInvariant());
             if (!ok)
             {
+                var failedUser = await _accountControl.GetUserProfileByIdAsync(pendingUserId);
+                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Second-factor verification failed.", pendingUserId, failedUser?.Role.ToString(), AuditTargetType.USER_ACCOUNT, pendingUserId, new Dictionary<string, string?>
+                {
+                    ["reason"] = LooksLikeTotp(code) ? "BAD_TOTP" : "BAD_BACKUP_CODE",
+                });
                 return BadRequest(new { Error = "Invalid verification code." });
             }
 
@@ -332,6 +342,15 @@ namespace AegisVault.Api.Controllers
 
             ClearPendingCookie();
             SetSessionCookie(sessionToken);
+
+            await TryAuditAsync(AuditEventType.LOGIN_SUCCESS, AuditSeverity.LOW, "User completed two-factor sign-in.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, new Dictionary<string, string?>
+            {
+                ["clientType"] = ClientType.WEB.ToString(),
+            });
+            await TryAuditAsync(AuditEventType.SESSION_CREATED, AuditSeverity.LOW, "User session created after successful two-factor sign-in.", user.UserId, user.Role.ToString(), AuditTargetType.SESSION, user.UserId, new Dictionary<string, string?>
+            {
+                ["clientType"] = ClientType.WEB.ToString(),
+            });
 
             return Ok(new
             {
@@ -385,6 +404,11 @@ namespace AegisVault.Api.Controllers
             {
                 await _sessionControl.RevokeSessionByJwtIdAsync(jti);
             }
+            var userId = GetAuthenticatedUserId();
+            await TryAuditAsync(AuditEventType.SESSION_REVOKED, AuditSeverity.LOW, "User session revoked by logout.", userId ?? Guid.Empty, User.FindFirst(ClaimTypes.Role)?.Value, AuditTargetType.SESSION, userId, new Dictionary<string, string?>
+            {
+                ["jwtIdHash"] = string.IsNullOrWhiteSpace(jti) ? null : Sha256Hex(jti),
+            });
             ClearSessionCookie();
             return Ok(new { Message = "Logged out successfully." });
         }
@@ -500,6 +524,35 @@ namespace AegisVault.Api.Controllers
             var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
                 ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
             return Guid.TryParse(userIdClaim, out var userId) ? userId : null;
+        }
+
+        private async Task TryAuditAsync(AuditEventType eventType, AuditSeverity severity, string summary, Guid actorId, string? actorRole, AuditTargetType? targetType, Guid? targetId, IReadOnlyDictionary<string, string?> metadata)
+        {
+            try
+            {
+                await _auditLogControl.AppendAsync(new AuditEventRequest(
+                    eventType,
+                    severity,
+                    summary,
+                    new AuditActorContext(actorId, actorRole),
+                    new AuditTargetContext(targetType, targetId),
+                    new AuditMetadataContext(
+                        HttpContext.Connection.RemoteIpAddress?.ToString(),
+                        Request.Headers.UserAgent.ToString(),
+                        null,
+                        metadata)),
+                    HttpContext.RequestAborted);
+            }
+            catch
+            {
+                // Authentication/logout responses should not expose audit persistence failures.
+            }
+        }
+
+        private static string Sha256Hex(string value)
+        {
+            var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value));
+            return Convert.ToHexString(bytes).ToLowerInvariant();
         }
 
         private static string FormatManualKey(string secret)

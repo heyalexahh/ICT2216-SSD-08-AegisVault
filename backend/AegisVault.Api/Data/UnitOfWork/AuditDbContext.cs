@@ -12,6 +12,7 @@ public class AuditDbContext : DbContext
 
     public DbSet<AuditAnchor> AuditAnchors => Set<AuditAnchor>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<AuditLogReview> AuditLogReviews => Set<AuditLogReview>();
     public DbSet<AuditExport> AuditExports => Set<AuditExport>();
     public DbSet<AuditVerification> AuditVerifications => Set<AuditVerification>();
 
@@ -32,6 +33,7 @@ public class AuditDbContext : DbContext
 
         ConfigureAuditAnchor(modelBuilder);
         ConfigureAuditLog(modelBuilder);
+        ConfigureAuditLogReview(modelBuilder);
         ConfigureAuditExport(modelBuilder);
         ConfigureAuditVerification(modelBuilder);
     }
@@ -118,6 +120,27 @@ public class AuditDbContext : DbContext
         });
     }
 
+    private static void ConfigureAuditLogReview(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AuditLogReview>(entity =>
+        {
+            entity.ToTable("audit_log_reviews", "audit");
+            entity.HasKey(review => review.ReviewId);
+
+            entity.Property(review => review.ReviewId).HasColumnName("review_id");
+            entity.Property(review => review.AuditLogId).HasColumnName("audit_log_id");
+            entity.Property(review => review.ReviewedByAuditorId).HasColumnName("reviewed_by_auditor_id");
+            entity.Property(review => review.ReviewedAt).HasColumnName("reviewed_at");
+            entity.Property(review => review.ReviewStatus).HasColumnName("review_status").HasMaxLength(50);
+            entity.Property(review => review.Notes).HasColumnName("notes").HasMaxLength(500);
+            entity.HasIndex(review => new { review.AuditLogId, review.ReviewedByAuditorId }).IsUnique();
+            entity.HasOne(review => review.AuditLog)
+                .WithMany()
+                .HasForeignKey(review => review.AuditLogId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
     private static void ConfigureAuditExport(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AuditExport>(entity =>
@@ -133,8 +156,14 @@ public class AuditDbContext : DbContext
             entity.Property(export => export.ExportTime).HasColumnName("export_time");
             entity.Property(export => export.ExportedByAuditorId).HasColumnName("exported_by_auditor_id");
             entity.Property(export => export.FilterHash).HasColumnName("filter_hash").HasMaxLength(64).IsFixedLength();
+            entity.Property(export => export.Purpose).HasColumnName("purpose").HasMaxLength(120);
+            entity.Property(export => export.CaseRef).HasColumnName("case_ref").HasMaxLength(80);
+            entity.Property(export => export.FilterJson).HasColumnName("filter_json").HasColumnType("jsonb");
             entity.Property(export => export.EntryCount).HasColumnName("entry_count");
+            entity.Property(export => export.SignatureCount).HasColumnName("signature_count");
+            entity.Property(export => export.AnchorCount).HasColumnName("anchor_count");
             entity.Property(export => export.ExportFileHash).HasColumnName("export_file_hash").HasMaxLength(64).IsFixedLength();
+            entity.Property(export => export.ExportSignature).HasColumnName("export_signature").HasMaxLength(256);
             entity.Property(export => export.ExportFormat).HasColumnName("export_format");
             entity.Property(export => export.ExportStatus).HasColumnName("export_status");
             entity.Property(export => export.CreatedAt).HasColumnName("created_at");

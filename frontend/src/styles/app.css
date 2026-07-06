@@ -3453,14 +3453,21 @@ progress {
 }
 
 .audit-log-toolbar {
-  display: grid;
-  grid-template-columns: minmax(320px, 1fr) auto auto minmax(150px, auto) minmax(112px, auto);
+  display: flex;
+  flex-wrap: nowrap;
   gap: 8px;
   align-items: center;
 }
 
-.audit-log-toolbar .export {
-  margin-left: auto;
+.audit-log-toolbar .wallet-search {
+  flex: 1 1 520px;
+  min-width: 280px;
+}
+
+.audit-log-toolbar .history-filter-button,
+.audit-log-toolbar .audit-toolbar-select {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .audit-toolbar-select,
@@ -3468,13 +3475,17 @@ progress {
 .audit-filter-field select,
 .audit-export-options select {
   min-height: 38px;
-  width: 100%;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   padding: 0 12px;
   color: var(--color-text-primary);
   background: var(--color-bg-surface);
   color-scheme: dark;
+}
+
+.audit-toolbar-select {
+  min-width: 112px;
+  width: auto;
 }
 
 .audit-toolbar-select:hover,
@@ -3492,9 +3503,10 @@ progress {
 
 .audit-toolbar-select option,
 .audit-filter-field option,
-.audit-export-options option {
-  color: var(--color-text-primary);
-  background: var(--color-bg-surface);
+.audit-export-options option,
+.export-form-grid option {
+  color: #111827;
+  background: #ffffff;
 }
 
 .audit-filter-drawer {
@@ -3895,6 +3907,31 @@ progress {
   text-align: right;
 }
 
+.table-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.table-sort-button span {
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+}
+
+.table-sort-button:hover,
+.table-sort-button.active {
+  color: var(--color-accent);
+}
+
 .export-form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3907,13 +3944,20 @@ progress {
   color: var(--color-text-secondary);
 }
 
-.export-form-grid input {
+.export-form-grid input,
+.export-form-grid select {
   min-height: 38px;
   border: 0;
   border-radius: var(--radius-md);
   padding: 0 12px;
   color: var(--color-text-primary);
   background: var(--color-bg-elevated);
+  color-scheme: dark;
+}
+
+.export-form-grid select:hover,
+.export-form-grid select:focus-visible {
+  outline: 1px solid rgb(82 209 173 / 44%);
 }
 
 .export-date-field {
@@ -4630,9 +4674,16 @@ progress {
 
   .audit-metric-grid,
   .audit-two-grid,
-  .audit-detail-grid,
-  .audit-log-toolbar {
+  .audit-detail-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .audit-log-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .audit-log-toolbar .wallet-search {
+    flex-basis: 100%;
   }
 }
 
@@ -4702,12 +4753,11 @@ progress {
   .wallet-card-grid,
   .wallet-modal-actions,
   .recipient-card-grid,
-  .recipient-toolbar,
-  .audit-metric-grid,
-  .audit-two-grid,
-  .audit-detail-grid,
-  .audit-log-toolbar,
-  .chain-tabs,
+    .recipient-toolbar,
+    .audit-metric-grid,
+    .audit-two-grid,
+    .audit-detail-grid,
+    .chain-tabs,
   .chain-summary div,
   .audit-integrity-metrics,
   .chain-progress-grid,
@@ -4721,6 +4771,17 @@ progress {
   .security-action-grid,
   .session-card-grid {
     grid-template-columns: 1fr;
+  }
+
+  .audit-log-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .audit-log-toolbar .wallet-search,
+  .audit-log-toolbar .history-filter-button,
+  .audit-log-toolbar .audit-toolbar-select {
+    width: 100%;
   }
 
   .history-toolbar,
