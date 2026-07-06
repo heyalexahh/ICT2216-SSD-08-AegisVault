@@ -278,7 +278,7 @@ public sealed class AuditExportControl
                 "Sort auditLogs by sequenceNo and check that sequence values are contiguous.",
                 "For each row, verify previousHash equals the prior row currentHash.",
                 "Recompute the canonical audit entry hash from immutable fields and compare it to currentHash.",
-                "Verify ed25519Signature or the configured development signature against currentHash and signingKeyId.",
+                "Verify ed25519Signature against currentHash and signingKeyId.",
                 "Confirm anchor ranges cover the exported sequence range and anchor tip hashes match the covered log tip.",
                 "Recompute the package hash and compare it to manifest.exportFileHash.",
             },

@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Controls;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Services;
 using BCrypt.Net;
@@ -38,6 +40,7 @@ namespace AegisVault.Api.Services.App
         private readonly ISessionMapper _sessionMapper;
         private readonly IRateLimitCountersMapper _rateLimitMapper;
         private readonly INotificationEmailClient _emailClient;
+        private readonly AuditLogControl? _auditLogControl;
 
         public AccountRecoveryControl(
             IAccountRecoveryMapper recoveryMapper,
@@ -45,7 +48,8 @@ namespace AegisVault.Api.Services.App
             IUserCredentialMapper credentialMapper,
             ISessionMapper sessionMapper,
             IRateLimitCountersMapper rateLimitMapper,
-            INotificationEmailClient emailClient)
+            INotificationEmailClient emailClient,
+            AuditLogControl? auditLogControl = null)
         {
             _recoveryMapper = recoveryMapper;
             _userAccountMapper = userAccountMapper;
@@ -53,6 +57,7 @@ namespace AegisVault.Api.Services.App
             _sessionMapper = sessionMapper;
             _rateLimitMapper = rateLimitMapper;
             _emailClient = emailClient;
+            _auditLogControl = auditLogControl;
         }
 
         // 1. Initiate a password reset. Does not reveal whether the account exists.
@@ -100,6 +105,20 @@ namespace AegisVault.Api.Services.App
             await _recoveryMapper.InsertRecoveryCodeAsync(recoveryCode);
 
             await _emailClient.SendPasswordResetCodeAsync(email, rawCode);
+            await _auditLogControl.AppendSafeAsync(
+                AuditEventType.ACCOUNT_RECOVERY,
+                AuditSeverity.MEDIUM,
+                "Password recovery code issued.",
+                user.UserId,
+                user.Role.ToString(),
+                AuditTargetType.USER_ACCOUNT,
+                user.UserId,
+                new Dictionary<string, string?>
+                {
+                    ["emailHash"] = AuditEventSafeAppender.Sha256Hex(email.Trim().ToLowerInvariant()),
+                    ["adminInitiated"] = isAdminInitiated.ToString(),
+                },
+                CancellationToken.None);
             return true;
         }
 
@@ -174,6 +193,7 @@ namespace AegisVault.Api.Services.App
             // SFR-1.12: invalidate every active session for this user so an attacker who was
             // already inside gets kicked out immediately alongside the credential reset.
             await _sessionMapper.RevokeAllForUserAsync(user.UserId);
+            await AuditPasswordResetSuccessAsync(user.UserId, user.Role.ToString(), "EMAIL_OTP");
             return PasswordResetOutcome.Success;
         }
 
@@ -257,7 +277,41 @@ namespace AegisVault.Api.Services.App
             await _credentialMapper.UpdatePasswordHashAsync(user.UserId, newPasswordHash);
             await _recoveryMapper.UpdateRecoveryCodeStatusAsync(matched.RecoveryCodeId, true);
             await _sessionMapper.RevokeAllForUserAsync(user.UserId);
+            await AuditPasswordResetSuccessAsync(user.UserId, user.Role.ToString(), "BACKUP_CODE");
             return PasswordResetOutcome.Success;
+        }
+
+        private async Task AuditPasswordResetSuccessAsync(Guid userId, string? role, string recoveryFactor)
+        {
+            await _auditLogControl.AppendSafeAsync(
+                AuditEventType.PASSWORD_CHANGED,
+                AuditSeverity.HIGH,
+                "Password changed through account recovery.",
+                userId,
+                role,
+                AuditTargetType.USER_ACCOUNT,
+                userId,
+                new Dictionary<string, string?>
+                {
+                    ["reason"] = "ACCOUNT_RECOVERY",
+                    ["recoveryFactor"] = recoveryFactor,
+                    ["sessionsRevoked"] = "true",
+                },
+                CancellationToken.None);
+            await _auditLogControl.AppendSafeAsync(
+                AuditEventType.ACCOUNT_RECOVERY,
+                AuditSeverity.HIGH,
+                "Account recovery completed.",
+                userId,
+                role,
+                AuditTargetType.USER_ACCOUNT,
+                userId,
+                new Dictionary<string, string?>
+                {
+                    ["recoveryFactor"] = recoveryFactor,
+                    ["sessionsRevoked"] = "true",
+                },
+                CancellationToken.None);
         }
 
         // True when the candidate password matches the user's current password hash.

@@ -195,14 +195,14 @@ public class AuditController : ControllerBase
                 ReviewedByAuditorId = auditorId,
                 ReviewedAt = DateTimeOffset.UtcNow,
                 ReviewStatus = "REVIEWED",
-                Notes = "Marked correct from audit detail view.",
+                Notes = "Marked as reviewed from audit detail view.",
             });
         }
         else
         {
             existing.ReviewedAt = DateTimeOffset.UtcNow;
             existing.ReviewStatus = "REVIEWED";
-            existing.Notes = "Marked correct from audit detail view.";
+            existing.Notes = "Marked as reviewed from audit detail view.";
         }
 
         await db.SaveChangesAsync(cancellationToken);

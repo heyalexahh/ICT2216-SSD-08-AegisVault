@@ -70,8 +70,25 @@ public sealed class AuditVerificationControl
         var anchors = range.First is null || range.Last is null
             ? new List<AuditAnchor>()
             : await db.AuditAnchors.AsNoTracking().Where(anchor => anchor.LastSequenceNo >= range.First && anchor.FirstSequenceNo <= range.Last).OrderBy(anchor => anchor.AnchorHeight).ToListAsync(cancellationToken);
+        var precedingLog = range.First is null
+            ? null
+            : await db.AuditLogs.AsNoTracking().Where(log => log.SequenceNo < range.First).OrderByDescending(log => log.SequenceNo).FirstOrDefaultAsync(cancellationToken);
+        var firstAvailableSequence = await db.AuditLogs.AsNoTracking().MinAsync(log => (long?)log.SequenceNo, cancellationToken);
+        var anchorCoveredLogs = anchors.Count == 0
+            ? new List<AuditLog>()
+            : await db.AuditLogs.AsNoTracking()
+                .Where(log => log.SequenceNo >= anchors.Min(anchor => anchor.FirstSequenceNo) && log.SequenceNo <= anchors.Max(anchor => anchor.LastSequenceNo))
+                .OrderBy(log => log.SequenceNo)
+                .ToListAsync(cancellationToken);
+        var previousAnchors = anchors.Count == 0
+            ? new List<AuditAnchor>()
+            : await db.AuditAnchors.AsNoTracking()
+                .Where(anchor => anchor.AnchorHeight < anchors.Min(item => item.AnchorHeight))
+                .OrderByDescending(anchor => anchor.AnchorHeight)
+                .Take(1)
+                .ToListAsync(cancellationToken);
 
-        var result = VerifyLogs(logs, anchors, range.First, range.Last);
+        var result = VerifyLogs(logs, anchors, range.First, range.Last, precedingLog, firstAvailableSequence, anchorCoveredLogs, previousAnchors.FirstOrDefault());
         var report = new
         {
             auditorId,
@@ -143,11 +160,46 @@ public sealed class AuditVerificationControl
         };
     }
 
-    private VerificationOutcome VerifyLogs(IReadOnlyList<AuditLog> logs, IReadOnlyList<AuditAnchor> anchors, long? first, long? last)
+    private VerificationOutcome VerifyLogs(
+        IReadOnlyList<AuditLog> logs,
+        IReadOnlyList<AuditAnchor> anchors,
+        long? first,
+        long? last,
+        AuditLog? precedingLog,
+        long? firstAvailableSequence,
+        IReadOnlyList<AuditLog> anchorCoveredLogs,
+        AuditAnchor? previousAnchor)
     {
         if (first is null || last is null || logs.Count == 0) return new(AuditVerificationResult.INCOMPLETE_RANGE, null, "No audit entries available for selected scope.");
+        if (first > last) return new(AuditVerificationResult.INCOMPLETE_RANGE, first, "Selected sequence range is invalid.");
         var expectedCount = last.Value - first.Value + 1;
-        if (logs.Count != expectedCount) return new(AuditVerificationResult.MISSING_SEQUENCE, first, "Sequence range has missing audit rows.");
+        if (logs.Count != expectedCount)
+        {
+            var present = logs.Select(log => log.SequenceNo).ToHashSet();
+            for (var sequence = first.Value; sequence <= last.Value; sequence++)
+            {
+                if (!present.Contains(sequence)) return new(AuditVerificationResult.MISSING_SEQUENCE, sequence, "Sequence range has missing audit rows.");
+            }
+
+            return new(AuditVerificationResult.MISSING_SEQUENCE, first, "Sequence range has duplicate or missing audit rows.");
+        }
+
+        if (precedingLog is null)
+        {
+            if (firstAvailableSequence is not null && logs[0].SequenceNo != firstAvailableSequence.Value)
+            {
+                return new(AuditVerificationResult.MISSING_SEQUENCE, logs[0].SequenceNo - 1, "Unable to verify range boundary because the preceding audit row is missing.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(logs[0].PreviousHash))
+            {
+                return new(AuditVerificationResult.BROKEN_PREVIOUS_HASH, logs[0].SequenceNo, "First audit row has an unexpected previous hash.");
+            }
+        }
+        else if (!string.Equals(logs[0].PreviousHash, precedingLog.EntryHash, StringComparison.OrdinalIgnoreCase))
+        {
+            return new(AuditVerificationResult.BROKEN_PREVIOUS_HASH, logs[0].SequenceNo, "First in-scope previous hash does not match the preceding audit row.");
+        }
 
         string? previous = logs.First().PreviousHash;
         for (var i = 0; i < logs.Count; i++)
@@ -166,8 +218,42 @@ public sealed class AuditVerificationControl
         foreach (var anchor in anchors)
         {
             if (anchor.FirstSequenceNo > anchor.LastSequenceNo) return new(AuditVerificationResult.INVALID_ANCHOR, anchor.FirstSequenceNo, "Anchor has an invalid sequence range.");
-            var tip = logs.Where(log => log.SequenceNo <= anchor.LastSequenceNo).OrderByDescending(log => log.SequenceNo).FirstOrDefault();
-            if (tip is not null && !string.Equals(anchor.AuditTipHash, tip.EntryHash, StringComparison.OrdinalIgnoreCase)) return new(AuditVerificationResult.INVALID_ANCHOR, tip.SequenceNo, "Anchor tip hash does not match covered audit log.");
+            var covered = anchorCoveredLogs
+                .Where(log => log.SequenceNo >= anchor.FirstSequenceNo && log.SequenceNo <= anchor.LastSequenceNo)
+                .OrderBy(log => log.SequenceNo)
+                .ToList();
+            var expectedAnchorCount = anchor.LastSequenceNo - anchor.FirstSequenceNo + 1;
+            if (covered.Count != expectedAnchorCount) return new(AuditVerificationResult.INVALID_ANCHOR, anchor.FirstSequenceNo, "Anchor range is missing covered audit rows.");
+
+            var tip = covered.LastOrDefault();
+            if (tip is null || !string.Equals(anchor.AuditTipHash, tip.EntryHash, StringComparison.OrdinalIgnoreCase)) return new(AuditVerificationResult.INVALID_ANCHOR, anchor.LastSequenceNo, "Anchor tip hash does not match the last covered audit log.");
+            if (covered.Any(log => log.AnchorId != anchor.AnchorId)) return new(AuditVerificationResult.INVALID_ANCHOR, anchor.FirstSequenceNo, "Covered audit rows do not point back to the expected anchor.");
+
+            var recomputedRoot = hashing.Sha256Hex(string.Join('|', covered.Select(log => log.EntryHash)));
+            if (!string.Equals(anchor.AnchorRootHash, recomputedRoot, StringComparison.OrdinalIgnoreCase)) return new(AuditVerificationResult.INVALID_ANCHOR, anchor.FirstSequenceNo, "Anchor root hash does not match covered audit rows.");
+
+            if (previousAnchor is not null && anchor.AnchorHeight == previousAnchor.AnchorHeight + 1 && !string.Equals(anchor.PrevAnchorHash, previousAnchor.AnchorHash, StringComparison.OrdinalIgnoreCase))
+            {
+                return new(AuditVerificationResult.INVALID_ANCHOR, anchor.FirstSequenceNo, "Anchor previous hash does not link to prior anchor.");
+            }
+
+            var recomputedAnchorHash = hashing.Sha256Hex(string.Join('|', new[]
+            {
+                "audit-anchor-v1",
+                anchor.AnchorHeight.ToString(),
+                anchor.AnchorTime.ToUniversalTime().ToString("O"),
+                anchor.FirstSequenceNo.ToString(),
+                anchor.LastSequenceNo.ToString(),
+                anchor.AuditTipHash,
+                anchor.AnchorRootHash,
+                anchor.PrevAnchorHash ?? "",
+                anchor.PowNonce?.ToString() ?? "",
+                anchor.DifficultyBits?.ToString() ?? "",
+            }));
+            if (!string.Equals(anchor.AnchorHash, recomputedAnchorHash, StringComparison.OrdinalIgnoreCase)) return new(AuditVerificationResult.INVALID_ANCHOR, anchor.FirstSequenceNo, "Anchor hash does not match canonical anchor fields.");
+            if (anchor.DifficultyBits is > 0 && !MeetsDifficulty(anchor.AnchorHash, anchor.DifficultyBits.Value)) return new(AuditVerificationResult.INVALID_ANCHOR, anchor.FirstSequenceNo, "Anchor hash does not meet configured proof-of-work difficulty.");
+
+            previousAnchor = anchor;
         }
 
         return new(AuditVerificationResult.VALID, null, "Audit chain integrity confirmed.");
@@ -178,6 +264,15 @@ public sealed class AuditVerificationControl
         var first = await db.AuditLogs.AsNoTracking().MinAsync(log => (long?)log.SequenceNo, cancellationToken);
         var last = await db.AuditLogs.AsNoTracking().MaxAsync(log => (long?)log.SequenceNo, cancellationToken);
         if (request.ScopeType == "CUSTOM_RANGE") return (request.FirstSequenceNo ?? first, request.LastSequenceNo ?? last);
+        if (request.ScopeType == "NEW_SINCE_LAST")
+        {
+            var latestVerification = await db.AuditVerifications.AsNoTracking()
+                .Where(verification => verification.VerificationResult == AuditVerificationResult.VALID && verification.LastSequenceNo != null)
+                .OrderByDescending(verification => verification.CompletedAt ?? verification.VerificationTime)
+                .FirstOrDefaultAsync(cancellationToken);
+            var next = latestVerification?.LastSequenceNo + 1;
+            return next is null || last is null || next > last ? (null, null) : (next, last);
+        }
         if (request.ScopeType == "DATE_RANGE")
         {
             var query = db.AuditLogs.AsNoTracking();
@@ -186,6 +281,23 @@ public sealed class AuditVerificationControl
             return (await query.MinAsync(log => (long?)log.SequenceNo, cancellationToken), await query.MaxAsync(log => (long?)log.SequenceNo, cancellationToken));
         }
         return (first, last);
+    }
+
+    private static bool MeetsDifficulty(string hash, int difficultyBits)
+    {
+        var fullZeroNibbles = difficultyBits / 4;
+        var remainingBits = difficultyBits % 4;
+        if (hash.Length < fullZeroNibbles) return false;
+        for (var i = 0; i < fullZeroNibbles; i++)
+        {
+            if (hash[i] != '0') return false;
+        }
+
+        if (remainingBits == 0) return true;
+        if (hash.Length <= fullZeroNibbles) return false;
+        var nibble = Convert.ToInt32(hash[fullZeroNibbles].ToString(), 16);
+        var mask = 0xF << (4 - remainingBits);
+        return (nibble & mask) == 0;
     }
 
     private static AuditVerificationSummaryDto ToRecord(AuditVerification row) => new(row.VerificationId, Reference(row), row.VerificationResult.ToString(), row.FirstSequenceNo, row.LastSequenceNo, row.CheckedLogCount ?? 0, row.FailedSequenceNo, row.CompletedAt, row.Remarks);

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using Nethereum.Signer;
 
@@ -13,13 +14,16 @@ public class WalletVerificationControl
 
     private readonly IWalletVerificationMapper walletVerificationMapper;
     private readonly IWalletProfileMapper walletProfileMapper;
+    private readonly AuditLogControl? auditLogControl;
 
     public WalletVerificationControl(
         IWalletVerificationMapper walletVerificationMapper,
-        IWalletProfileMapper walletProfileMapper)
+        IWalletProfileMapper walletProfileMapper,
+        AuditLogControl? auditLogControl = null)
     {
         this.walletVerificationMapper = walletVerificationMapper;
         this.walletProfileMapper = walletProfileMapper;
+        this.auditLogControl = auditLogControl;
     }
 
     public async Task<WalletChallengeResponse> CreateChallengeAsync(Guid userId, Guid walletProfileId, CancellationToken cancellationToken)
@@ -108,6 +112,23 @@ public class WalletVerificationControl
         }
 
         await walletVerificationMapper.SaveChangesAsync(cancellationToken);
+        if (matches)
+        {
+            await auditLogControl.AppendSafeAsync(
+                AuditEventType.WALLET_VERIFIED,
+                AuditSeverity.LOW,
+                "Wallet ownership verification completed.",
+                userId,
+                "USER",
+                AuditTargetType.WALLET_PROFILE,
+                wallet.WalletProfileId,
+                new Dictionary<string, string?>
+                {
+                    ["challengeId"] = challenge.ChallengeId.ToString(),
+                    ["walletAddressHash"] = AuditEventSafeAppender.Sha256Hex(wallet.WalletAddress),
+                },
+                cancellationToken);
+        }
 
         return new WalletVerificationResponse(wallet.WalletProfileId, wallet.OwnershipStatus, challenge.Status, challenge.VerifiedAt);
     }

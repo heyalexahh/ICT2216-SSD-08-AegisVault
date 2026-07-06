@@ -1,4 +1,5 @@
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Api.Domain.Controls;
@@ -37,17 +38,20 @@ public class SystemRiskParametersControl
     private readonly iSystemRiskParametersWriteMapper systemRiskParametersWriteMapper;
     private readonly iUserRiskThresholdReadMapper userRiskThresholdReadMapper;
     private readonly iUserRiskThresholdWriteMapper userRiskThresholdWriteMapper;
+    private readonly AuditLogControl? auditLogControl;
 
     public SystemRiskParametersControl(
         iSystemRiskParametersReadMapper systemRiskParametersReadMapper,
         iSystemRiskParametersWriteMapper systemRiskParametersWriteMapper,
         iUserRiskThresholdReadMapper userRiskThresholdReadMapper,
-        iUserRiskThresholdWriteMapper userRiskThresholdWriteMapper)
+        iUserRiskThresholdWriteMapper userRiskThresholdWriteMapper,
+        AuditLogControl? auditLogControl = null)
     {
         this.systemRiskParametersReadMapper = systemRiskParametersReadMapper;
         this.systemRiskParametersWriteMapper = systemRiskParametersWriteMapper;
         this.userRiskThresholdReadMapper = userRiskThresholdReadMapper;
         this.userRiskThresholdWriteMapper = userRiskThresholdWriteMapper;
+        this.auditLogControl = auditLogControl;
     }
 
     public Task EnsureDefaultsAsync(CancellationToken cancellationToken)
@@ -91,6 +95,22 @@ public class SystemRiskParametersControl
 
             ValidateSystemParameterUpdate(parameter, update);
             await systemRiskParametersWriteMapper.UpdateAsync(parameter, update.DefaultValue, update.MinValue, update.MaxValue, adminUserId, now, cancellationToken);
+            await auditLogControl.AppendSafeAsync(
+                AuditEventType.RISK_PARAMETER_UPDATED,
+                AuditSeverity.HIGH,
+                "System risk parameter updated.",
+                adminUserId,
+                "ADMINISTRATOR",
+                AuditTargetType.RISK_PARAMETER,
+                parameter.ParameterId,
+                new Dictionary<string, string?>
+                {
+                    ["parameterCode"] = parameter.ParameterCode,
+                    ["defaultValue"] = update.DefaultValue,
+                    ["minValue"] = update.MinValue,
+                    ["maxValue"] = update.MaxValue,
+                },
+                cancellationToken);
         }
 
         return await GetSystemParametersAsync(cancellationToken);

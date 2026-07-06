@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
 
@@ -13,19 +14,22 @@ public class TransactionControl
     private readonly RiskEvaluationControl riskEvaluationControl;
     private readonly iReauthentication reauthenticationControl;
     private readonly INotificationSender notification;
+    private readonly AuditLogControl? auditLogControl;
 
     public TransactionControl(
         ITransactionRecordMapper transactionMapper,
         iRiskEvaluationReadMapper riskEvaluationReadMapper,
         RiskEvaluationControl riskEvaluationControl,
         iReauthentication reauthenticationControl,
-        INotificationSender notification)
+        INotificationSender notification,
+        AuditLogControl? auditLogControl = null)
     {
         this.transactionMapper = transactionMapper;
         this.riskEvaluationReadMapper = riskEvaluationReadMapper;
         this.riskEvaluationControl = riskEvaluationControl;
         this.reauthenticationControl = reauthenticationControl;
         this.notification = notification;
+        this.auditLogControl = auditLogControl;
     }
 
     public async Task<TransactionResponse> SubmitTransactionAsync(
@@ -56,13 +60,58 @@ public class TransactionControl
         };
 
         await transactionMapper.InsertTransactionRecordAsync(record, cancellationToken);
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_SUBMITTED,
+            AuditSeverity.MEDIUM,
+            "Transaction submitted.",
+            userId,
+            "USER",
+            AuditTargetType.TRANSACTION_RECORD,
+            record.TransactionId,
+            new Dictionary<string, string?>
+            {
+                ["walletProfileId"] = record.WalletProfileId.ToString(),
+                ["network"] = record.NetworkType.ToString(),
+                ["amount"] = record.Amount.ToString("0.########"),
+                ["recipientAddressHash"] = AuditEventSafeAppender.Sha256Hex(record.RecipientAddress),
+            },
+            cancellationToken);
 
         var evaluation = await riskEvaluationControl.CreateRiskEvaluationAsync(record, userId, cancellationToken);
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.RISK_EVALUATION_COMPLETED,
+            evaluation.RiskLevel is RiskLevel.HIGH or RiskLevel.CRITICAL ? AuditSeverity.HIGH : AuditSeverity.LOW,
+            "Transaction risk evaluation completed.",
+            userId,
+            "USER",
+            AuditTargetType.TRANSACTION_RECORD,
+            record.TransactionId,
+            new Dictionary<string, string?>
+            {
+                ["riskEvaluationId"] = evaluation.RiskEvaluationId.ToString(),
+                ["riskLevel"] = evaluation.RiskLevel.ToString(),
+                ["riskScore"] = evaluation.RiskScore?.ToString("0.##"),
+            },
+            cancellationToken);
         record.TransactionStatus = evaluation.RiskLevel is RiskLevel.HIGH or RiskLevel.CRITICAL
             ? TransactionStatus.PENDING_APPROVAL
             : TransactionStatus.APPROVED;
 
         await transactionMapper.UpdateTransactionStatusAsync(record.TransactionId, record.TransactionStatus, cancellationToken);
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_STATUS_CHANGED,
+            record.TransactionStatus == TransactionStatus.PENDING_APPROVAL ? AuditSeverity.HIGH : AuditSeverity.LOW,
+            "Transaction status changed after risk evaluation.",
+            userId,
+            "USER",
+            AuditTargetType.TRANSACTION_RECORD,
+            record.TransactionId,
+            new Dictionary<string, string?>
+            {
+                ["status"] = record.TransactionStatus.ToString(),
+                ["riskLevel"] = evaluation.RiskLevel.ToString(),
+            },
+            cancellationToken);
 
         Guid? pendingChallengeId = null;
         if (record.TransactionStatus == TransactionStatus.PENDING_APPROVAL)
@@ -72,6 +121,20 @@ public class TransactionControl
                 ReauthPurpose.HIGH_RISK_TRANSACTION_APPROVAL,
                 record.TransactionId);
             pendingChallengeId = challenge.ReauthChallengeId;
+            await auditLogControl.AppendSafeAsync(
+                AuditEventType.HIGH_RISK_TRANSACTION,
+                AuditSeverity.CRITICAL,
+                "High-risk transaction requires reauthentication approval.",
+                userId,
+                "USER",
+                AuditTargetType.TRANSACTION_RECORD,
+                record.TransactionId,
+                new Dictionary<string, string?>
+                {
+                    ["riskLevel"] = evaluation.RiskLevel.ToString(),
+                    ["reauthChallengeId"] = pendingChallengeId?.ToString(),
+                },
+                cancellationToken);
         }
 
         // FR-5.2

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Api.Domain.Controls;
@@ -9,10 +10,12 @@ public class TrustedRecipientsControl
     private static readonly Regex AddressPattern = new("^0x[0-9a-fA-F]{40}$", RegexOptions.Compiled);
 
     private readonly ITrustedRecipientMapper trustedRecipientMapper;
+    private readonly AuditLogControl? auditLogControl;
 
-    public TrustedRecipientsControl(ITrustedRecipientMapper trustedRecipientMapper)
+    public TrustedRecipientsControl(ITrustedRecipientMapper trustedRecipientMapper, AuditLogControl? auditLogControl = null)
     {
         this.trustedRecipientMapper = trustedRecipientMapper;
+        this.auditLogControl = auditLogControl;
     }
 
     public async Task<TrustedRecipientResponse> AddTrustedRecipientAsync(Guid userId, CreateTrustedRecipientRequest request, CancellationToken cancellationToken)
@@ -36,6 +39,20 @@ public class TrustedRecipientsControl
 
         await trustedRecipientMapper.AddAsync(recipient, cancellationToken);
         await trustedRecipientMapper.SaveChangesAsync(cancellationToken);
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRUSTED_RECIPIENT_ADDED,
+            AuditSeverity.LOW,
+            "Trusted recipient added.",
+            userId,
+            "USER",
+            AuditTargetType.TRUSTED_RECIPIENT,
+            recipient.TrustedRecipientId,
+            new Dictionary<string, string?>
+            {
+                ["network"] = recipient.NetworkType.ToString(),
+                ["recipientAddressHash"] = AuditEventSafeAppender.Sha256Hex(recipient.RecipientAddress),
+            },
+            cancellationToken);
         return ToResponse(recipient);
     }
 
@@ -59,6 +76,19 @@ public class TrustedRecipientsControl
         recipient.Remarks = request.Remarks;
         recipient.UpdatedAt = DateTimeOffset.UtcNow;
         await trustedRecipientMapper.SaveChangesAsync(cancellationToken);
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRUSTED_RECIPIENT_UPDATED,
+            AuditSeverity.LOW,
+            "Trusted recipient updated.",
+            userId,
+            "USER",
+            AuditTargetType.TRUSTED_RECIPIENT,
+            recipient.TrustedRecipientId,
+            new Dictionary<string, string?>
+            {
+                ["network"] = recipient.NetworkType.ToString(),
+            },
+            cancellationToken);
         return ToResponse(recipient);
     }
 
@@ -72,6 +102,19 @@ public class TrustedRecipientsControl
             recipient.RemovedAt = now;
             recipient.UpdatedAt = now;
             await trustedRecipientMapper.SaveChangesAsync(cancellationToken);
+            await auditLogControl.AppendSafeAsync(
+                AuditEventType.TRUSTED_RECIPIENT_REMOVED,
+                AuditSeverity.MEDIUM,
+                "Trusted recipient removed.",
+                userId,
+                "USER",
+                AuditTargetType.TRUSTED_RECIPIENT,
+                recipient.TrustedRecipientId,
+                new Dictionary<string, string?>
+                {
+                    ["network"] = recipient.NetworkType.ToString(),
+                },
+                cancellationToken);
         }
 
         return ToResponse(recipient);

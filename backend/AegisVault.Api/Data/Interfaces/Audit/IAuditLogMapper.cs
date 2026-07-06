@@ -8,6 +8,7 @@ public interface IAuditLogMapper
     Task<AuditLog?> GetByIdAsync(Guid auditLogId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AuditLog>> GetRangeAsync(long firstSequenceNo, long lastSequenceNo, CancellationToken cancellationToken);
     Task<PagedAuditLogResult> QueryAsync(AuditLogQuery query, CancellationToken cancellationToken);
+    Task<AuditLog> AppendWithLockAsync(Func<AuditLog?, AuditLog> createAuditLog, CancellationToken cancellationToken);
     Task InsertAsync(AuditLog auditLog, CancellationToken cancellationToken);
 }
 

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
 
@@ -11,15 +12,18 @@ public class TransactionApprovalsControl
     private readonly ITransactionRecordMapper transactionMapper;
     private readonly ITransactionApprovalMapper approvalMapper;
     private readonly iReauthentication reauthenticationControl;
+    private readonly AuditLogControl? auditLogControl;
 
     public TransactionApprovalsControl(
         ITransactionRecordMapper transactionMapper,
         ITransactionApprovalMapper approvalMapper,
-        iReauthentication reauthenticationControl)
+        iReauthentication reauthenticationControl,
+        AuditLogControl? auditLogControl = null)
     {
         this.transactionMapper = transactionMapper;
         this.approvalMapper = approvalMapper;
         this.reauthenticationControl = reauthenticationControl;
+        this.auditLogControl = auditLogControl;
     }
 
     public async Task<TransactionApprovalResponse> ApproveTransactionAsync(
@@ -40,6 +44,20 @@ public class TransactionApprovalsControl
         {
             throw new InvalidOperationException("Only transactions pending approval can be approved.");
         }
+
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_APPROVAL_ATTEMPTED,
+            AuditSeverity.HIGH,
+            "High-risk transaction approval attempted.",
+            userId,
+            "USER",
+            AuditTargetType.TRANSACTION_RECORD,
+            transactionId,
+            new Dictionary<string, string?>
+            {
+                ["reauthChallengeId"] = request.ReauthChallengeId.ToString(),
+            },
+            cancellationToken);
 
         var verified = await reauthenticationControl.VerifyAndConsumeChallengeAsync(
             request.ReauthChallengeId,
@@ -67,6 +85,30 @@ public class TransactionApprovalsControl
 
         await approvalMapper.InsertApprovalAsync(approval, cancellationToken);
         await transactionMapper.UpdateTransactionStatusAsync(transactionId, TransactionStatus.APPROVED, cancellationToken);
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_APPROVED,
+            AuditSeverity.LOW,
+            "High-risk transaction approved.",
+            userId,
+            "USER",
+            AuditTargetType.TRANSACTION_RECORD,
+            transactionId,
+            new Dictionary<string, string?>
+            {
+                ["approvalId"] = approval.ApprovalId.ToString(),
+                ["approvalSignatureHash"] = approval.ApprovalSignatureHash,
+            },
+            cancellationToken);
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_STATUS_CHANGED,
+            AuditSeverity.LOW,
+            "Transaction status changed after approval.",
+            userId,
+            "USER",
+            AuditTargetType.TRANSACTION_RECORD,
+            transactionId,
+            new Dictionary<string, string?> { ["status"] = TransactionStatus.APPROVED.ToString() },
+            cancellationToken);
 
         return new TransactionApprovalResponse(
             approval.ApprovalId,
@@ -94,6 +136,20 @@ public class TransactionApprovalsControl
         {
             throw new InvalidOperationException("Only transactions pending approval can be rejected.");
         }
+
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_APPROVAL_ATTEMPTED,
+            AuditSeverity.MEDIUM,
+            "High-risk transaction rejection attempted.",
+            userId,
+            "USER",
+            AuditTargetType.TRANSACTION_RECORD,
+            transactionId,
+            new Dictionary<string, string?>
+            {
+                ["reauthChallengeId"] = request.ReauthChallengeId.ToString(),
+            },
+            cancellationToken);
 
         var approval = await RejectTransactionAsync(
             userId,
@@ -139,6 +195,30 @@ public class TransactionApprovalsControl
 
         await approvalMapper.InsertApprovalAsync(approval, cancellationToken);
         await transactionMapper.UpdateTransactionStatusAsync(transactionId, TransactionStatus.REJECTED, cancellationToken);
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_REJECTED,
+            AuditSeverity.MEDIUM,
+            "High-risk transaction rejected.",
+            userId,
+            "USER",
+            AuditTargetType.TRANSACTION_RECORD,
+            transactionId,
+            new Dictionary<string, string?>
+            {
+                ["approvalId"] = approval.ApprovalId.ToString(),
+                ["remarksHash"] = AuditEventSafeAppender.Sha256Hex(remarks),
+            },
+            cancellationToken);
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_STATUS_CHANGED,
+            AuditSeverity.MEDIUM,
+            "Transaction status changed after rejection.",
+            userId,
+            "USER",
+            AuditTargetType.TRANSACTION_RECORD,
+            transactionId,
+            new Dictionary<string, string?> { ["status"] = TransactionStatus.REJECTED.ToString() },
+            cancellationToken);
         return approval;
     }
 }

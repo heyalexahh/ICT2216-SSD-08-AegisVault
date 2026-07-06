@@ -25,7 +25,8 @@ public sealed class AuditLogControl
 
     public async Task<AuditLog> AppendAsync(AuditEventRequest request, CancellationToken cancellationToken)
     {
-        var tip = await auditLogMapper.GetTipAsync(cancellationToken);
+        return await auditLogMapper.AppendWithLockAsync(tip =>
+        {
         var timestamp = request.Metadata.TimestampUtc ?? DateTimeOffset.UtcNow;
         var sequence = (tip?.SequenceNo ?? 0) + 1;
         var previousHash = tip?.EntryHash;
@@ -52,7 +53,7 @@ public sealed class AuditLogControl
             previousHash);
         var entryHash = hashing.Sha256Hex(entryMaterial);
 
-        var auditLog = new AuditLog
+        return new AuditLog
         {
             AuditLogId = Guid.NewGuid(),
             SequenceNo = sequence,
@@ -73,9 +74,7 @@ public sealed class AuditLogControl
             UserAgentHash = userAgentHash,
             TimestampUtc = timestamp,
         };
-
-        await auditLogMapper.InsertAsync(auditLog, cancellationToken);
-        return auditLog;
+        }, cancellationToken);
     }
 }
 

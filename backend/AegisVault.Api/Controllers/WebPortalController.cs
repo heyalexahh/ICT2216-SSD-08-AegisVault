@@ -327,6 +327,10 @@ namespace AegisVault.Api.Controllers
             if (wasFirstSetup)
             {
                 backupCodes = await _recoveryControl.GenerateBackupCodesAsync(pendingUserId);
+                await TryAuditAsync(AuditEventType.TOTP_REGENERATED, AuditSeverity.MEDIUM, "Two-factor authenticator secret generated during setup.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, new Dictionary<string, string?>
+                {
+                    ["reason"] = "INITIAL_TOTP_SETUP",
+                });
             }
 
             // Revoke the pending session row and issue the full one atomically-enough — order matters
@@ -392,6 +396,10 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = "Old password is incorrect." });
             }
+            await TryAuditAsync(AuditEventType.PASSWORD_CHANGED, AuditSeverity.MEDIUM, "User password changed.", userId.Value, User.FindFirst(ClaimTypes.Role)?.Value, AuditTargetType.USER_ACCOUNT, userId.Value, new Dictionary<string, string?>
+            {
+                ["reason"] = "SELF_SERVICE_PASSWORD_CHANGE",
+            });
             return Ok(new { Message = "Password changed successfully." });
         }
 

@@ -1,4 +1,5 @@
 using AegisVault.Api.Data.Interfaces.App;
+using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Api.Domain.Controls;
@@ -13,17 +14,20 @@ public class UserRiskThresholdsControl
     private readonly iUserRiskThresholdReadMapper userRiskThresholdReadMapper;
     private readonly iUserRiskThresholdWriteMapper userRiskThresholdWriteMapper;
     private readonly SystemRiskParametersControl systemRiskParametersControl;
+    private readonly AuditLogControl? auditLogControl;
 
     public UserRiskThresholdsControl(
         iSystemRiskParametersReadMapper systemRiskParametersReadMapper,
         iUserRiskThresholdReadMapper userRiskThresholdReadMapper,
         iUserRiskThresholdWriteMapper userRiskThresholdWriteMapper,
-        SystemRiskParametersControl systemRiskParametersControl)
+        SystemRiskParametersControl systemRiskParametersControl,
+        AuditLogControl? auditLogControl = null)
     {
         this.systemRiskParametersReadMapper = systemRiskParametersReadMapper;
         this.userRiskThresholdReadMapper = userRiskThresholdReadMapper;
         this.userRiskThresholdWriteMapper = userRiskThresholdWriteMapper;
         this.systemRiskParametersControl = systemRiskParametersControl;
+        this.auditLogControl = auditLogControl;
     }
 
     public async Task<UserRiskThresholdResponse> GetUserThresholdsAsync(Guid userId, CancellationToken cancellationToken)
@@ -80,6 +84,20 @@ public class UserRiskThresholdsControl
 
             ValidateParameterValue(parameter, update.ThresholdValue);
             await userRiskThresholdWriteMapper.UpsertAsync(userId, parameter.ParameterId, update.ThresholdValue, now, cancellationToken);
+            await auditLogControl.AppendSafeAsync(
+                AuditEventType.RISK_PARAMETER_UPDATED,
+                AuditSeverity.MEDIUM,
+                "User risk threshold updated.",
+                userId,
+                "USER",
+                AuditTargetType.RISK_PARAMETER,
+                parameter.ParameterId,
+                new Dictionary<string, string?>
+                {
+                    ["parameterCode"] = parameter.ParameterCode,
+                    ["scope"] = "USER_THRESHOLD",
+                },
+                cancellationToken);
         }
 
         await userRiskThresholdWriteMapper.SaveChangesAsync(cancellationToken);

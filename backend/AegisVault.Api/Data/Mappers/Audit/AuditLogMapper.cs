@@ -7,6 +7,7 @@ namespace AegisVault.Api.Data.Mappers.Audit;
 
 public class AuditLogMapper : IAuditLogMapper
 {
+    private const long AuditAppendLockKey = 0x0A_E6_15_00_07;
     private readonly AuditDbContext db;
 
     public AuditLogMapper(AuditDbContext db)
@@ -134,5 +135,25 @@ public class AuditLogMapper : IAuditLogMapper
     {
         db.AuditLogs.Add(auditLog);
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<AuditLog> AppendWithLockAsync(Func<AuditLog?, AuditLog> createAuditLog, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock({0})",
+            [AuditAppendLockKey],
+            cancellationToken);
+
+        var tip = await db.AuditLogs
+            .AsNoTracking()
+            .OrderByDescending(log => log.SequenceNo)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var auditLog = createAuditLog(tip);
+        db.AuditLogs.Add(auditLog);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return auditLog;
     }
 }
