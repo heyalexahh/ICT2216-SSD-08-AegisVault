@@ -1561,31 +1561,6 @@ progress {
   background: rgb(82 209 173 / 14%);
 }
 
-.activity-mode-toggle {
-  display: inline-grid;
-  grid-template-columns: repeat(2, minmax(98px, 1fr));
-  min-height: 34px;
-  padding: 3px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 4%);
-}
-
-.activity-mode-toggle button {
-  border: 0;
-  border-radius: 999px;
-  padding: 0 12px;
-  color: var(--color-text-secondary);
-  background: transparent;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.activity-mode-toggle button.active {
-  color: var(--color-pink);
-  background: rgb(243 111 172 / 20%);
-}
-
 .activity-chart {
   height: 170px;
   display: grid;
@@ -1757,7 +1732,6 @@ progress {
 }
 
 .dashboard-badge.high,
-.dashboard-badge.critical,
 .dashboard-badge.danger {
   color: var(--color-danger);
   background: rgb(239 93 97 / 18%);
@@ -2461,13 +2435,6 @@ progress {
   cursor: pointer;
 }
 
-.history-filter-button:hover,
-.history-filter-button:focus-visible {
-  border-color: rgb(82 209 173 / 32%);
-  color: var(--color-text-primary);
-  background: rgb(255 255 255 / 7%);
-}
-
 .history-table-panel {
   overflow: hidden;
 }
@@ -2961,7 +2928,6 @@ progress {
 
 .audit-overview-page,
 .audit-logs-page,
-.audit-detail-page,
 .audit-narrow-page {
   display: grid;
   gap: 18px;
@@ -2969,14 +2935,6 @@ progress {
 
 .audit-narrow-page {
   width: min(850px, 100%);
-}
-
-.export-evidence-page {
-  width: min(1400px, 92vw);
-}
-
-.chain-integrity-page {
-  width: min(1400px, 92vw);
 }
 
 .audit-metric-grid {
@@ -3285,77 +3243,6 @@ progress {
   padding: 14px 16px;
 }
 
-.audit-table-panel .history-pagination {
-  margin-top: 24px;
-}
-
-.audit-table-panel tbody tr {
-  transition: background 140ms ease, color 140ms ease;
-}
-
-.audit-table-panel tbody tr:hover {
-  background: rgb(255 255 255 / 4%);
-}
-
-.audit-table-panel tbody tr:hover td {
-  color: var(--color-text-primary);
-}
-
-.audit-timestamp {
-  display: grid;
-  gap: 3px;
-  line-height: 1.2;
-}
-
-.audit-timestamp strong {
-  color: var(--color-text-primary);
-  font-weight: 800;
-}
-
-.audit-timestamp small {
-  color: var(--color-text-muted);
-  font-size: 0.78rem;
-}
-
-.audit-actor-id {
-  font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 0.88rem;
-  letter-spacing: 0;
-}
-
-.audit-row-link {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  display: inline-grid;
-  place-items: center;
-  color: var(--color-text-secondary);
-}
-
-.audit-row-link:hover,
-.audit-row-link:focus-visible {
-  color: var(--color-accent);
-  background: rgb(82 209 173 / 10%);
-}
-
-.audit-mark-button {
-  min-height: 28px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 999px;
-  padding: 0 12px;
-  color: var(--color-text-secondary);
-  background: rgb(255 255 255 / 5%);
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.audit-mark-button:hover,
-.audit-mark-button:focus-visible {
-  border-color: rgb(255 255 255 / 24%);
-  color: var(--color-text-primary);
-  background: rgb(255 255 255 / 10%);
-}
-
 .audit-severity,
 .audit-chain-badge,
 .export-status {
@@ -3389,20 +3276,10 @@ progress {
   background: rgb(255 255 255 / 8%);
 }
 
-.audit-chain-badge.verified,
+.audit-chain-badge,
 .export-status.ready {
   color: var(--color-accent);
   background: rgb(82 209 173 / 16%);
-}
-
-.audit-chain-badge.pending {
-  color: var(--color-warning);
-  background: rgb(243 170 43 / 14%);
-}
-
-.audit-chain-badge.failed {
-  color: var(--color-danger);
-  background: rgb(239 93 97 / 16%);
 }
 
 .audit-side-list,
@@ -3453,284 +3330,14 @@ progress {
 }
 
 .audit-log-toolbar {
-  display: flex;
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) auto 140px 130px 58px;
   gap: 8px;
   align-items: center;
 }
 
-.audit-log-toolbar .wallet-search {
-  flex: 1 1 520px;
-  min-width: 280px;
-}
-
-.audit-log-toolbar .history-filter-button,
-.audit-log-toolbar .audit-toolbar-select {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-.audit-toolbar-select,
-.audit-filter-field input,
-.audit-filter-field select,
-.audit-export-options select {
-  min-height: 38px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 0 12px;
-  color: var(--color-text-primary);
-  background: var(--color-bg-surface);
-  color-scheme: dark;
-}
-
-.audit-toolbar-select {
-  min-width: 112px;
-  width: auto;
-}
-
-.audit-toolbar-select:hover,
-.audit-toolbar-select:focus-visible,
-.audit-filter-field input:hover,
-.audit-filter-field input:focus,
-.audit-filter-field select:hover,
-.audit-filter-field select:focus,
-.audit-export-options select:hover,
-.audit-export-options select:focus {
-  border-color: rgb(82 209 173 / 36%);
-  background: rgb(255 255 255 / 6%);
-  outline: none;
-}
-
-.audit-toolbar-select option,
-.audit-filter-field option,
-.audit-export-options option,
-.export-form-grid option {
-  color: #111827;
-  background: #ffffff;
-}
-
-.audit-filter-drawer {
-  gap: 18px;
-}
-
-.audit-filter-field,
-.audit-export-options label {
-  display: grid;
-  gap: 8px;
-}
-
-.audit-filter-field span,
-.audit-export-options span {
-  color: var(--color-text-muted);
-  text-transform: uppercase;
-  font-size: 0.68rem;
-  font-weight: 800;
-}
-
-.audit-modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 8px;
-}
-
-.audit-modal-backdrop {
-  z-index: 45;
-}
-
-.audit-export-modal {
-  display: grid;
-  gap: 16px;
-}
-
-.audit-export-modal h2,
-.audit-export-modal p {
-  margin: 0;
-}
-
-.audit-export-modal p {
-  color: var(--color-text-secondary);
-}
-
-.audit-export-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.audit-detail-breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  color: var(--color-text-muted);
-}
-
-.audit-detail-breadcrumb a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-accent);
-  font-weight: 800;
-}
-
-.audit-detail-breadcrumb strong {
-  color: var(--color-text-primary);
-}
-
-.audit-detail-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 22px;
-}
-
-.audit-detail-hero h2 {
-  margin: 4px 0;
-  font-size: 1.45rem;
-}
-
-.audit-detail-hero p {
-  margin: 0;
-  color: var(--color-text-secondary);
-}
-
-.audit-detail-kicker {
-  color: var(--color-text-muted);
-  text-transform: uppercase;
-  font-size: 0.72rem;
-  font-weight: 800;
-}
-
-.audit-verify-button {
-  min-height: 42px;
-  border: 1px solid rgb(82 209 173 / 38%);
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  padding: 0 18px;
-  color: #04110e;
-  background: var(--color-accent);
-  font-weight: 900;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.audit-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.audit-detail-card {
-  min-height: 260px;
-  padding: 18px;
-}
-
-.audit-detail-card h3 {
-  margin: 0 0 16px;
-  color: var(--color-text-primary);
-  font-size: 1rem;
-}
-
-.audit-detail-card dl {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-}
-
-.audit-detail-row {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid rgb(255 255 255 / 5%);
-  border-radius: var(--radius-md);
-  background: rgb(255 255 255 / 3%);
-}
-
-.audit-detail-row dt {
-  color: var(--color-text-muted);
-  text-transform: uppercase;
-  font-size: 0.68rem;
-  font-weight: 800;
-}
-
-.audit-detail-row dd {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0;
-  color: var(--color-text-primary);
-  font-weight: 800;
-}
-
-.audit-detail-row dd > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.audit-detail-row .mono {
-  font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 0.88rem;
-  letter-spacing: 0;
-}
-
-.audit-copy-button {
-  width: 28px;
-  height: 28px;
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-radius: 999px;
-  display: inline-grid;
-  flex: 0 0 auto;
-  place-items: center;
-  color: var(--color-text-secondary);
-  background: rgb(255 255 255 / 4%);
-  opacity: 0.58;
-  cursor: pointer;
-}
-
-.audit-copy-button:hover,
-.audit-copy-button:focus-visible {
-  color: var(--color-accent);
-  opacity: 1;
-}
-
-.audit-detail-pill {
-  min-height: 26px;
-  width: fit-content;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 11px;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 900;
-}
-
-.audit-detail-pill.success {
-  color: var(--color-accent);
-  background: rgb(82 209 173 / 16%);
-}
-
-.audit-detail-pill.warning {
-  color: var(--color-warning);
-  background: rgb(243 170 43 / 18%);
-}
-
-.audit-detail-pill.danger {
-  color: var(--color-danger);
-  background: rgb(239 93 97 / 16%);
-}
-
-.audit-detail-pill.info {
-  color: var(--color-info);
-  background: rgb(111 140 255 / 16%);
+.audit-log-toolbar .export {
+  margin-left: auto;
 }
 
 .chain-scope-card h2,
@@ -3768,16 +3375,6 @@ progress {
   background: var(--color-bg-elevated);
 }
 
-.chain-state-card {
-  animation: auditFadeIn 220ms ease-out;
-}
-
-.chain-date-range {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(220px, 1fr));
-  gap: 13px;
-}
-
 .chain-summary h3 {
   margin: 0 0 14px;
   color: var(--color-text-secondary);
@@ -3811,27 +3408,6 @@ progress {
 
 .verification-progress progress {
   height: 12px;
-  width: 100%;
-  overflow: hidden;
-  border: 0;
-  border-radius: 999px;
-  background: var(--color-bg-elevated);
-}
-
-.verification-progress progress::-webkit-progress-bar {
-  border-radius: 999px;
-  background: var(--color-bg-elevated);
-}
-
-.verification-progress progress::-webkit-progress-value {
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--color-accent), var(--color-info));
-  transition: width 180ms ease;
-}
-
-.verification-progress progress::-moz-progress-bar {
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--color-accent), var(--color-info));
 }
 
 .chain-success-card {
@@ -3851,17 +3427,15 @@ progress {
 }
 
 .chain-success-card button {
-  min-height: 48px;
+  min-height: 38px;
   border: 1px solid rgb(82 209 173 / 35%);
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 0 22px;
-  color: #04110e;
-  background: var(--color-accent);
-  font-weight: 900;
-  cursor: pointer;
+  padding: 0 16px;
+  color: var(--color-accent);
+  background: transparent;
 }
 
 .verification-history,
@@ -3869,67 +3443,9 @@ progress {
   overflow-x: auto;
 }
 
-.chain-integrity-page .verification-history {
-  overflow-x: visible;
-}
-
-.chain-integrity-page .verification-history table {
-  width: 100%;
-  min-width: 0;
-}
-
-.verification-history th.metric,
-.verification-history td.metric {
-  text-align: center;
-}
-
-.export-evidence-page .export-history {
-  overflow-x: visible;
-}
-
 .verification-history table,
 .export-history table {
   min-width: 820px;
-}
-
-.export-evidence-page .export-history table {
-  width: 100%;
-  min-width: 0;
-}
-
-.export-evidence-page .export-history th,
-.export-evidence-page .export-history td {
-  padding-inline: 20px;
-}
-
-.export-history th.numeric,
-.export-history td.numeric {
-  text-align: right;
-}
-
-.table-sort-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  border: 0;
-  padding: 0;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-  text-align: inherit;
-  text-transform: inherit;
-  cursor: pointer;
-}
-
-.table-sort-button span {
-  color: var(--color-text-muted);
-  font-size: 0.68rem;
-}
-
-.table-sort-button:hover,
-.table-sort-button.active {
-  color: var(--color-accent);
 }
 
 .export-form-grid {
@@ -3944,71 +3460,21 @@ progress {
   color: var(--color-text-secondary);
 }
 
-.export-form-grid input,
-.export-form-grid select {
+.export-form-grid input {
   min-height: 38px;
   border: 0;
   border-radius: var(--radius-md);
   padding: 0 12px;
   color: var(--color-text-primary);
   background: var(--color-bg-elevated);
-  color-scheme: dark;
-}
-
-.export-form-grid select:hover,
-.export-form-grid select:focus-visible {
-  outline: 1px solid rgb(82 209 173 / 44%);
-}
-
-.export-date-field {
-  position: relative;
-}
-
-.export-date-button {
-  min-height: 38px;
-  border: 0;
-  border-radius: var(--radius-md);
-  display: grid;
-  grid-template-columns: 20px 1fr;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  color: var(--color-text-secondary);
-  background: var(--color-bg-elevated);
-  cursor: pointer;
-}
-
-.export-date-button:hover,
-.export-date-button:focus-visible {
-  color: var(--color-text-primary);
-  background: rgb(255 255 255 / 7%);
-}
-
-.export-date-button input {
-  min-height: auto;
-  border: 0;
-  padding: 0;
-  color: var(--color-text-primary);
-  background: transparent;
-  pointer-events: none;
-}
-
-.export-date-native {
-  position: absolute;
-  left: 12px;
-  bottom: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
 }
 
 .export-includes {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px 30px;
-  margin: 20px 0;
-  padding: 22px 24px;
+  gap: 8px 28px;
+  margin: 16px 0;
+  padding: 16px;
   border: 1px solid rgb(111 140 255 / 25%);
   border-radius: var(--radius-md);
   background: rgb(111 140 255 / 10%);
@@ -4278,13 +3744,6 @@ progress {
   background: rgb(243 170 43 / 12%);
 }
 
-.submit-notice.danger {
-  border: 1px solid rgb(239 93 97 / 45%);
-  color: var(--color-danger);
-  background: rgb(239 93 97 / 12%);
-  font-weight: 800;
-}
-
 .risk-result-banner {
   min-height: 76px;
   display: grid;
@@ -4369,18 +3828,8 @@ progress {
 }
 
 .risk-factor-card li.high,
-.risk-factor-card li.critical,
-.risk-text.critical,
 .risk-text.high {
   color: var(--color-danger);
-}
-
-.status-text.cancelled {
-  color: var(--color-danger);
-}
-
-.status-text.successful {
-  color: var(--color-accent);
 }
 
 .submitted-panel {
@@ -4401,11 +3850,6 @@ progress {
   margin: 0 0 18px;
 }
 
-.success-icon.danger {
-  color: var(--color-danger);
-  background: rgb(239 93 97 / 16%);
-}
-
 .submitted-summary {
   width: 100%;
   display: grid;
@@ -4415,7 +3859,7 @@ progress {
 }
 
 .submitted-summary div,
-.reauth-summary > div {
+.reauth-summary div {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 14px;
@@ -4465,131 +3909,30 @@ progress {
 
 .reauth-summary {
   display: grid;
-  gap: 14px;
+  gap: 8px;
   margin: 0;
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: rgb(255 255 255 / 2%);
 }
 
-.reauth-summary .reauth-risk-alert {
-  display: grid;
-  grid-template-columns: 34px 1fr;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid rgb(239 93 97 / 38%);
-  border-radius: var(--radius-md);
-  color: var(--color-danger);
-  background: rgb(239 93 97 / 13%);
-}
-
-.reauth-risk-alert svg {
-  color: var(--color-danger);
-}
-
-.reauth-risk-alert span {
-  display: grid;
-  gap: 3px;
-}
-
-.reauth-risk-alert dt {
-  color: rgb(255 188 190);
-}
-
-.reauth-risk-alert dd {
-  color: var(--color-danger);
-  font-size: 0.95rem;
-  font-weight: 800;
-}
-
 .reauth-password {
   display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--color-border);
+  grid-template-columns: 1fr 44px;
+  align-items: center;
   border-radius: var(--radius-md);
   background: #070812;
 }
 
-.reauth-password span {
-  color: var(--color-text-secondary);
-  font-size: 0.88rem;
-}
-
-.reauth-password p {
-  margin: 0;
-}
-
-.reauth-password .code-expiry {
-  margin: 2px 0 4px;
-}
-
 .reauth-password input {
-  width: 100%;
+  border-color: transparent;
+  background: transparent;
 }
 
 .reauth-password .icon-button {
   width: 44px;
   height: 44px;
-}
-
-.transaction-reauth-card {
-  display: grid;
-  gap: var(--space-3);
-  margin-top: 16px;
-  padding: var(--space-6);
-}
-
-.transaction-reauth-card .compact-brand {
-  margin-bottom: var(--space-4);
-}
-
-.transaction-reauth-card h2 {
-  max-width: 340px;
-  margin: 0;
-  font-size: clamp(2rem, 5vw, 2.55rem);
-  line-height: 1.12;
-  letter-spacing: 0;
-}
-
-.transaction-reauth-card > .muted {
-  max-width: 460px;
-  margin: 0;
-  font-size: 1rem;
-  line-height: 1.35;
-}
-
-.transaction-risk-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  margin-top: 4px;
-  color: var(--color-danger);
-  font-weight: 800;
-}
-
-.transaction-reauth-card .code-expiry {
-  margin: var(--space-2) 0 0;
-}
-
-.transaction-reauth-card .field {
-  margin-bottom: var(--space-2);
-}
-
-.transaction-reauth-actions {
-  display: grid;
-  grid-template-columns: minmax(130px, 0.42fr) minmax(0, 1fr);
-  gap: var(--space-3);
-  margin-top: var(--space-1);
-}
-
-.transaction-reauth-actions .primary-button,
-.transaction-reauth-actions .secondary-button {
-  min-height: 54px;
-  font-size: 1rem;
 }
 
 .otp-input {
@@ -4603,17 +3946,6 @@ progress {
   }
   to {
     background-position: -200% 0;
-  }
-}
-
-@keyframes auditFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -4674,16 +4006,8 @@ progress {
 
   .audit-metric-grid,
   .audit-two-grid,
-  .audit-detail-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .audit-log-toolbar {
-    flex-wrap: wrap;
-  }
-
-  .audit-log-toolbar .wallet-search {
-    flex-basis: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -4753,11 +4077,11 @@ progress {
   .wallet-card-grid,
   .wallet-modal-actions,
   .recipient-card-grid,
-    .recipient-toolbar,
-    .audit-metric-grid,
-    .audit-two-grid,
-    .audit-detail-grid,
-    .chain-tabs,
+  .recipient-toolbar,
+  .audit-metric-grid,
+  .audit-two-grid,
+  .audit-log-toolbar,
+  .chain-tabs,
   .chain-summary div,
   .audit-integrity-metrics,
   .chain-progress-grid,
@@ -4773,30 +4097,14 @@ progress {
     grid-template-columns: 1fr;
   }
 
-  .audit-log-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .audit-log-toolbar .wallet-search,
-  .audit-log-toolbar .history-filter-button,
-  .audit-log-toolbar .audit-toolbar-select {
-    width: 100%;
-  }
-
   .history-toolbar,
   .history-pagination,
-  .audit-detail-hero,
   .audit-section-head,
   .chain-success-card > div:first-child,
   .security-inline-meta,
   .authenticator-status {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .audit-verify-button {
-    width: 100%;
   }
 
   .drawer-detail-card div {

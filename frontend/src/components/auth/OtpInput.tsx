@@ -26,7 +26,7 @@ export function OtpInput({
   function handlePaste(rawValue: string) {
     const digits = rawValue.replace(/\D/g, "").slice(0, 6).split("");
     if (digits.length === 0) return;
-    // eslint-disable-next-line security/detect-object-injection -- index is bounded to the six OTP fields
+    // eslint-disable-next-line security/detect-object-injection -- index is bounded by the six OTP placeholders.
     onChange(emptyOtp.map((_, index) => digits[index] ?? ""));
     inputsRef.current[Math.min(digits.length, 6) - 1]?.focus();
   }
@@ -37,7 +37,7 @@ export function OtpInput({
         <input
           key={index}
           ref={(node) => {
-            // eslint-disable-next-line security/detect-object-injection -- index is bounded to the six OTP fields
+            // eslint-disable-next-line security/detect-object-injection -- index is bounded by the six rendered OTP fields.
             inputsRef.current[index] = node;
           }}
           inputMode="numeric"
@@ -48,7 +48,7 @@ export function OtpInput({
           disabled={disabled}
           onChange={(event) => setDigit(index, event.target.value)}
           onKeyDown={(event) => {
-            // eslint-disable-next-line security/detect-object-injection -- index is bounded to the six OTP fields
+            // eslint-disable-next-line security/detect-object-injection -- index comes from rendering the fixed six OTP inputs.
             if (event.key === "Backspace" && !value[index] && index > 0) {
               inputsRef.current[index - 1]?.focus();
             }

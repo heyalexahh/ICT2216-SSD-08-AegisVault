@@ -125,7 +125,6 @@ export function FilterBar({
         <option>{AccountStatus.Locked}</option>
         <option>{AccountStatus.Disabled}</option>
         <option>{AccountStatus.PasswordResetRequired}</option>
-        <option>{AccountStatus.PendingVerification}</option>
       </select>
       <select aria-label="Role filter" value={role} onChange={(event) => onRole(event.target.value)}>
         <option>All</option>
@@ -219,11 +218,8 @@ export function AccountDetailsDrawer({
         </div>
         <h3>Action History</h3>
         <ul className="history-list">
-          {(user.history ?? []).map((entry, index) => (
-            <li key={index}><span />{entry.label}<br /><small>{entry.at} - admin (this session)</small></li>
-          ))}
-          {!user.history?.length && user.disabledReason && <li><span />Disabled: {user.disabledReason}</li>}
           <li><span />Account created<br /><small>{user.createdAt} - system</small></li>
+          {user.disabledReason && <li><span />Disabled: {user.disabledReason}</li>}
         </ul>
       </aside>
     </div>

@@ -14,7 +14,6 @@ public class Notification
     public int RetryCount { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? SentAt { get; set; }
-    public DateTimeOffset? FailedAt { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
 
     public UserAccount? User { get; set; }

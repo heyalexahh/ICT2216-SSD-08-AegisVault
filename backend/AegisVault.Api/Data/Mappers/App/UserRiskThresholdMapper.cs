@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class UserRiskThresholdMapper : iUserRiskThresholdReadMapper, iUserRiskThresholdWriteMapper
+public class UserRiskThresholdMapper : IUserRiskThresholdMapper
 {
     private readonly AppDbContext db;
 

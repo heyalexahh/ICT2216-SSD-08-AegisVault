@@ -2,7 +2,7 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Api.Data.Interfaces.App;
 
-public interface iUserCredentialMapper
+public interface IUserCredentialMapper
 {
     Task<UserCredentials?> FindCredentialByUserIdAsync(Guid userId);
     Task UpdatePasswordHashAsync(Guid userId, string passwordHash);

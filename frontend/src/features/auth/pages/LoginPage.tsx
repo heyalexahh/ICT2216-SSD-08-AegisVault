@@ -1,12 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Shield } from "lucide-react";
-import { ApiError } from "../../../services/apiClient";
-import { useAuth } from "../../../state/useAuth";
+import { authService } from "../../../services/authService";
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { beginPasswordLogin } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -16,22 +14,12 @@ export function LoginPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError("Enter a valid email address.");
-      return;
-    }
-    if (!password) {
-      setError("Enter your password.");
-      return;
-    }
     setSubmitting(true);
     try {
-      const result = await beginPasswordLogin(email, password);
-      // force TOTP setup if not enrolled, no full session exists until /verify-totp
-      navigate(result.mustCompleteSetup ? "/register/2fa" : "/login/2fa", { replace: true });
-    } catch (err) {
-      const message = err instanceof ApiError ? err.message : "Unable to sign in with the provided credentials.";
-      setError(message);
+      await authService.beginPasswordLogin({ email, password });
+      navigate("/login/2fa");
+    } catch {
+      setError("Unable to sign in with the provided credentials.");
     } finally {
       setSubmitting(false);
     }

@@ -7,29 +7,22 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Api.Services.App
 {
+    // Implementation of the IReauthentication interface
     public class ReauthenticationControl
     {
-        private readonly iReauthenticationChallengesMapper _challengeMapper;
+        private readonly IReauthenticationChallengesMapper _challengeMapper;
         // private readonly IAuditLog _auditLog; // Will be injected later
 
-        public ReauthenticationControl(iReauthenticationChallengesMapper challengeMapper /*, IAuditLog auditLog */)
+        public ReauthenticationControl(IReauthenticationChallengesMapper challengeMapper /*, IAuditLog auditLog */)
         {
             _challengeMapper = challengeMapper;
             // _auditLog = auditLog;
         }
 
-        public Task<ReauthenticationChallenge> CreateChallengeAsync(
-            Guid userId,
-            Guid? transactionId,
-            ReauthPurpose purpose,
-            CancellationToken cancellationToken)
-        {
-            return InitiateChallengeAsync(userId, purpose, transactionId);
-        }
-
         // 1. Initiates a new reauthentication challenge (UML: Create/Manage)
         public async Task<ReauthenticationChallenge> InitiateChallengeAsync(Guid userId, ReauthPurpose purpose, Guid? transactionId = null)
         {
+            // Generate a secure random token
             string rawToken = GenerateSecureToken();
             string tokenHash = HashToken(rawToken);
 
@@ -42,13 +35,15 @@ namespace AegisVault.Api.Services.App
                 Purpose = purpose,
                 Status = ChallengeStatus.PENDING,
                 CreatedAt = DateTimeOffset.UtcNow,
-                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5), // SFR-4.6 / NFSR-3.3: 5-minute expiry
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10), // 10 minute expiry window
                 ConsumedAt = null
             };
 
             await _challengeMapper.InsertChallengeAsync(challenge);
             
-            // stuff the raw token into the entity so the controller can return it, real flow would email/SMS it
+            // NOTE: In a real API, you would return the rawToken to the client in a 
+            // secure manner (e.g., email, SMS, or frontend prompt), NOT just in the DB.
+            // We store the rawToken in the entity object just so the controller can return it.
             challenge.ChallengeTokenHash = rawToken; 
 
             // await _auditLog.LogReauthInitiatedAsync(userId, purpose);
@@ -61,6 +56,7 @@ namespace AegisVault.Api.Services.App
             var challenge = await _challengeMapper.FindChallengeByIdAsync(challengeId);
             if (challenge == null) return false;
 
+            // Check if expired
             if (challenge.ExpiresAt < DateTimeOffset.UtcNow)
             {
                 await _challengeMapper.UpdateChallengeStatusAsync(challengeId, ChallengeStatus.EXPIRED);
@@ -68,27 +64,28 @@ namespace AegisVault.Api.Services.App
                 return false;
             }
 
+            // Check if already consumed
             if (challenge.Status != ChallengeStatus.PENDING)
             {
                 return false;
             }
 
-            // SFR-1.7: constant-time compare so token verification doesn't leak via timing
+            // Verify the token hash
             string submittedTokenHash = HashToken(token);
-            var match = CryptographicOperations.FixedTimeEquals(
-                Encoding.UTF8.GetBytes(submittedTokenHash),
-                Encoding.UTF8.GetBytes(challenge.ChallengeTokenHash));
-            if (!match)
+            if (submittedTokenHash != challenge.ChallengeTokenHash)
             {
                 await _challengeMapper.UpdateChallengeStatusAsync(challengeId, ChallengeStatus.FAILED);
+                // await _auditLog.LogReauthFailedAsync(challengeId, "Invalid token");
                 return false;
             }
 
+            // Success! Update status to Consumed
             await _challengeMapper.UpdateChallengeStatusAsync(challengeId, ChallengeStatus.VERIFIED);
             // await _auditLog.LogReauthSuccessAsync(challengeId); (need to check auditlog)
             return true;
         }
 
+        // Helper: Generate a cryptographically secure random token string (URL-safe)
         private static string GenerateSecureToken()
         {
             var randomBytes = new byte[32];
@@ -100,7 +97,7 @@ namespace AegisVault.Api.Services.App
                 .Replace("=", ""); // URL-safe base64
         }
 
-        // sha256 so raw tokens never sit in the DB
+        // Helper: Hash the token using SHA256 (Prevents storing raw tokens in DB)
         private static string HashToken(string token)
         {
             using var sha256 = SHA256.Create();

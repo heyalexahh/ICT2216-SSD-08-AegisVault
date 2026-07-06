@@ -8,9 +8,9 @@ export const wallets: WalletProfile[] = [
 ];
 
 export const recipients: TrustedRecipient[] = [
-  { id: "rec-1", label: "Payroll Vendor", address: "0x9e2c00000000000000000000000000000000b3a1", maskedAddress: "0x9e2c...b3a1", network: "Ethereum", dateAdded: "2026-06-10", remarks: "Monthly vendor payments" },
-  { id: "rec-2", label: "Savings Address", address: "0x8a4d00000000000000000000000000000000c8e2", maskedAddress: "0x8a4d...c8e2", network: "Ethereum", dateAdded: "2026-05-22", remarks: "Self-owned cold wallet" },
-  { id: "rec-3", label: "Operations Wallet", address: "0xf12a0000000000000000000000000000000093bc", maskedAddress: "0xf12a...93bc", network: "Ethereum", dateAdded: "2026-04-18", remarks: "Operational transfers" },
+  { id: "rec-1", label: "Payroll Vendor", maskedAddress: "0x9e2c...b3a1", network: "Ethereum", dateAdded: "2026-06-10", remarks: "Monthly vendor payments" },
+  { id: "rec-2", label: "Savings Address", maskedAddress: "bc1q...k8n2", network: "Bitcoin", dateAdded: "2026-05-22", remarks: "Self-owned cold wallet" },
+  { id: "rec-3", label: "Operations Wallet", maskedAddress: "0xf12a...93bc", network: "Polygon", dateAdded: "2026-04-18", remarks: "Operational transfers" },
 ];
 
 export const transactions: TransactionRecord[] = [

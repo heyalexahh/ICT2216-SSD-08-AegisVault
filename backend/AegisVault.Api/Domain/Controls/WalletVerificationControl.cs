@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using AegisVault.Api.Data.Interfaces.App;
-using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using Nethereum.Signer;
 
@@ -12,18 +11,15 @@ public class WalletVerificationControl
     private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(10);
     private static readonly EthereumMessageSigner MessageSigner = new();
 
-    private readonly iWalletVerificationMapper walletVerificationMapper;
-    private readonly iWalletProfileMapper walletProfileMapper;
-    private readonly AuditLogControl? auditLogControl;
+    private readonly IWalletVerificationMapper walletVerificationMapper;
+    private readonly IWalletProfileMapper walletProfileMapper;
 
     public WalletVerificationControl(
-        iWalletVerificationMapper walletVerificationMapper,
-        iWalletProfileMapper walletProfileMapper,
-        AuditLogControl? auditLogControl = null)
+        IWalletVerificationMapper walletVerificationMapper,
+        IWalletProfileMapper walletProfileMapper)
     {
         this.walletVerificationMapper = walletVerificationMapper;
         this.walletProfileMapper = walletProfileMapper;
-        this.auditLogControl = auditLogControl;
     }
 
     public async Task<WalletChallengeResponse> CreateChallengeAsync(Guid userId, Guid walletProfileId, CancellationToken cancellationToken)
@@ -37,7 +33,8 @@ public class WalletVerificationControl
 
         var now = DateTimeOffset.UtcNow;
 
-        // challenge id is persisted so we can rebuild the exact signed message at verify time
+        // The challenge id is a random per-challenge value that is persisted, so the server can
+        // rebuild the exact signed message at verify time and recover the signer from the signature.
         var challengeId = Guid.NewGuid();
         var message = BuildMessage(wallet, challengeId);
         var nonceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(challengeId.ToString())));
@@ -82,7 +79,9 @@ public class WalletVerificationControl
             throw new InvalidOperationException("A wallet signature is required to verify ownership.");
         }
 
-        // recover the signer server-side (EIP-191 ecrecover), never trust the client's address
+        // Rebuild the exact message we issued for this challenge and recover the signer from the
+        // signature server-side (secp256k1 ecrecover over the EIP-191 personal_sign hash). The
+        // recovered address is derived here, never trusted from the client.
         var message = BuildMessage(wallet, challenge.ChallengeId);
         var recoveredAddress = RecoverSigner(message, request.Signature);
 
@@ -101,28 +100,14 @@ public class WalletVerificationControl
         }
         else
         {
-            // only fail this challenge row, wallet status stays untouched so the user can retry
+            // A bad/mismatched signature fails only this challenge row. The wallet's ownership
+            // status is left untouched so it stays retryable — the user can request a fresh
+            // challenge and verify again. One wrong signature (e.g. signing from the wrong
+            // account) must not brand the wallet itself as FAILED.
             challenge.Status = ChallengeStatus.FAILED;
         }
 
         await walletVerificationMapper.SaveChangesAsync(cancellationToken);
-        if (matches)
-        {
-            await auditLogControl.AppendSafeAsync(
-                AuditEventType.WALLET_VERIFIED,
-                AuditSeverity.LOW,
-                "Wallet ownership verification completed.",
-                userId,
-                "USER",
-                AuditTargetType.WALLET_PROFILE,
-                wallet.WalletProfileId,
-                new Dictionary<string, string?>
-                {
-                    ["challengeId"] = challenge.ChallengeId.ToString(),
-                    ["walletAddressHash"] = AuditEventSafeAppender.Sha256Hex(wallet.WalletAddress),
-                },
-                cancellationToken);
-        }
 
         return new WalletVerificationResponse(wallet.WalletProfileId, wallet.OwnershipStatus, challenge.Status, challenge.VerifiedAt);
     }
@@ -146,7 +131,7 @@ public class WalletVerificationControl
         }
         catch
         {
-            // malformed signature counts as failed verification, not a server error
+            // Malformed signature -> treat as a failed verification rather than a server error.
             return null;
         }
     }

@@ -8,7 +8,6 @@ import { WelcomePage } from "../features/auth/pages/WelcomePage";
 import {
   BackupCodeRecoveryPage,
   BackupCodesPageComplete,
-  LoginBackupCodePage,
   RecoveryCompletePage,
   RecoveryRequestPage,
   RecoveryVerifyPage,
@@ -52,7 +51,6 @@ export function AppRoutes() {
         <Route path="/" element={<WelcomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/login/2fa" element={<LoginTotpPage />} />
-        <Route path="/login/backup-code" element={<LoginBackupCodePage />} />
         <Route path="/register" element={<RegisterAccountPage />} />
         <Route path="/register/2fa" element={<TotpSetupPage />} />
         <Route path="/register/backup-codes" element={<BackupCodesPageComplete />} />

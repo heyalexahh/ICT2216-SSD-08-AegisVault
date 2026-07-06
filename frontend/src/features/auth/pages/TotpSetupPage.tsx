@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Copy } from "lucide-react";
-import QRCode from "qrcode";
 import { OtpInput } from "../../../components/auth/OtpInput";
 import { authService, type TotpSetup } from "../../../services/authService";
 import { AuthLayout } from "../../../layouts/AuthLayout";
@@ -18,22 +17,9 @@ export function TotpSetupPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    let cancelled = false;
-    void authService.getTotpSetup()
-      .then(async (result) => {
-        if (cancelled) return;
-        // otpauth:// URI to data URL so the <img> can render the QR
-        try {
-          const qrCodeImageUrl = await QRCode.toDataURL(result.provisioningUri, { width: 160, margin: 1 });
-          if (!cancelled) setSetup({ ...result, qrCodeImageUrl });
-        } catch {
-          if (!cancelled) setSetup(result);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setError("Two-factor setup is unavailable right now. Try again in a moment.");
-      });
-    return () => { cancelled = true; };
+    void authService.getTotpSetup().then(setSetup).catch(() => {
+      setError("Two-factor setup is unavailable right now. Try again in a moment.");
+    });
   }, []);
 
   const codeValue = code.join("");
@@ -48,10 +34,9 @@ export function TotpSetupPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const outcome = await authService.verifyRegistrationTotp(codeValue);
+      await authService.verifyRegistrationTotp(codeValue);
       setCode(createEmptyOtp());
-      // backup codes only come back once, pass via router state so a refresh drops them (SFR-1.9)
-      navigate("/register/backup-codes", { state: { backupCodes: outcome.backupCodes ?? [] } });
+      navigate("/register/backup-codes");
     } catch {
       setError("Unable to verify this code. Check your authenticator app and try again.");
     } finally {
