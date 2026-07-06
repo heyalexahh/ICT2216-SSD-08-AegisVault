@@ -203,7 +203,7 @@ export function RecoveryVerifyPage() {
   const email = (location.state as { email?: string } | null)?.email
     ?? searchParams.get("email")
     ?? "";
-  const [code, setCode] = useState(["", "", "", "", "", ""]);
+  const [code, setCode] = useState(["", "", "", "", "", "", "", ""]);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setSubmitting] = useState(false);
   const [isResending, setResending] = useState(false);
@@ -214,8 +214,8 @@ export function RecoveryVerifyPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (codeValue.length !== 6) {
-      setError("Enter the six-digit code from your email.");
+    if (codeValue.length !== 8) {
+      setError("Enter the eight-digit code from your email.");
       return;
     }
     setError(null);
@@ -246,7 +246,7 @@ export function RecoveryVerifyPage() {
   return (
     <AuthLayout title="Account Recovery" backTo="/recover">
       <h1>Verify email OTP</h1>
-      <p className="muted">Enter the six-digit recovery code sent to {email}. Codes expire in 5 minutes.</p>
+      <p className="muted">Enter the eight-digit recovery code sent to {email}. Codes expire in 5 minutes.</p>
       <form className="stack-form" onSubmit={handleSubmit} noValidate>
         <label className="field">Email recovery code
           <OtpInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={isSubmitting} />
