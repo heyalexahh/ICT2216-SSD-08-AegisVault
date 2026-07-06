@@ -64,9 +64,10 @@ ON CONFLICT (scope_key, action_type) DO UPDATE SET
     last_attempt_at = now()
 RETURNING attempt_count AS ""Value""";
 
-        return await _context.Database
+        var result = await _context.Database
             .SqlQueryRaw<int>(sql, scopeType.ToString(), scopeKey, actionType.ToString(), windowMinutes)
-            .SingleAsync();
+            .ToListAsync();
+        return result.Single();
     }
 
     public async Task ResetCounterByScopeAsync(string scopeKey, ActionType actionType)
