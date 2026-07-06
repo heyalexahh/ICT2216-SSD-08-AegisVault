@@ -9,7 +9,7 @@ name: aegisvault
 services:
   nginx:
     # FSR-7.3: nginx is the only public container; TLS terminates here (443)
-    image: ghcr.io/${GHCR_OWNER}/aegisvault-nginx@${NGINX_IMAGE_DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000000000}
+    image: ghcr.io/${GHCR_OWNER}/aegisvault-nginx:latest
     restart: unless-stopped
     ports:
       # Only 443 is published; your SSL terminates here. No port 80 listener at all, which removes
@@ -27,13 +27,13 @@ services:
       - frontend
 
   frontend:
-    image: ghcr.io/${GHCR_OWNER}/aegisvault-frontend@${FRONTEND_IMAGE_DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000000000}
+    image: ghcr.io/${GHCR_OWNER}/aegisvault-frontend:latest
     restart: unless-stopped
     networks:
       app:
 
   backend:
-    image: ghcr.io/${GHCR_OWNER}/aegisvault-backend@${BACKEND_IMAGE_DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000000000}
+    image: ghcr.io/${GHCR_OWNER}/aegisvault-backend:latest
     restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: Production
