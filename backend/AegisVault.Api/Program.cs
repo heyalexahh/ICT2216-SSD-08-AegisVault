@@ -7,6 +7,7 @@ using AegisVault.Api.Domain.Controls;
 using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
+using AegisVault.Api.Domain.Services;
 using AegisVault.Api.Services.App;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
