@@ -127,9 +127,13 @@ public class SystemRiskParametersControl
         return string.Equals(parameterCode, CriticalRiskThreshold, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Same guard as UserRiskThresholdsControl — don't auto-create the dev admin row in prod.
+    private static bool IsDevelopment =>
+        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase);
+
     private async Task EnsureAdminExistsAsync(Guid adminUserId, CancellationToken cancellationToken)
     {
-        if (adminUserId == DevAdminUserId)
+        if (IsDevelopment && adminUserId == DevAdminUserId)
         {
             await userRiskThresholdWriteMapper.EnsureUserAccountAsync(adminUserId, "dev-admin-22222222@aegis.local", "Admin", UserRole.ADMINISTRATOR, cancellationToken);
             return;

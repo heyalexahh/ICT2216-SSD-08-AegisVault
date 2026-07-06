@@ -53,7 +53,10 @@ public class TransactionApprovalsControl
         var verified = await reauthenticationControl.VerifyAndConsumeChallengeAsync(
             request.ReauthChallengeId,
             request.Password,
-            request.AuthenticatorCode);
+            request.AuthenticatorCode,
+            expectedUserId: userId,
+            expectedTransactionId: transactionId,
+            expectedPurpose: ReauthPurpose.HIGH_RISK_TRANSACTION_APPROVAL);
 
         if (!verified)
         {

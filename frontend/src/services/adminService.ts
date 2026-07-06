@@ -41,23 +41,20 @@ export interface RiskPreview {
   affectedUserConfigurations: number;
 }
 
-function assertMockMode() {
-  // mocks stay on until real admin endpoints exist, re-add the VITE_USE_MOCK_API gate then
-}
-
 function delay<T>(value: T, ms = 80): Promise<T> {
-  assertMockMode();
   return new Promise((resolve) => {
     window.setTimeout(() => resolve(structuredClone(value)), ms);
   });
 }
 
-let users = structuredClone(mockAdminUsers);
-let actions = structuredClone(mockAdminActions);
-let riskConfiguration = structuredClone(mockRiskConfiguration);
-
 // vitest keeps using fixtures so tests stay offline, dev/prod hit the real AdminController (FR-6.1/6.2)
 const isTestEnv = import.meta.env.MODE === "test";
+
+// dev/prod start empty and fill from the real API; only test mode seeds fixtures, so no
+// fabricated admin history or risk config ships to production
+let users = isTestEnv ? structuredClone(mockAdminUsers) : [];
+let actions = isTestEnv ? structuredClone(mockAdminActions) : [];
+let riskConfiguration = isTestEnv ? structuredClone(mockRiskConfiguration) : secureDefaultRiskConfiguration;
 
 interface AdminUserSummaryApi {
   userId: string;
@@ -296,7 +293,7 @@ export const adminService = {
       totals,
       attentionUsers: sourceUsers.filter((user) => user.attentionReason).slice(0, 5),
       recentActions: isTestEnv ? actions.slice(0, 4) : actions.filter((action) => sourceUsers.some((user) => action.maskedTargetUser === user.maskedEmail)).slice(0, 4),
-      riskSummary: riskConfiguration,
+      riskSummary: isTestEnv ? riskConfiguration : await this.getRiskConfiguration(),
     });
   },
 

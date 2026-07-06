@@ -15,19 +15,34 @@ public class TrustedRecipientsControl
     private readonly iTrustedRecipientMapper trustedRecipientMapper;
     private readonly AuditLogControl? auditLogControl;
     private readonly iNotificationSender notification;
+    private readonly iRateLimitCountersMapper? rateLimitMapper;
+
+    // caps how fast one user can add recipients, so a hijacked session can't bulk-add exfil addresses
+    private const int MaxAddsPerMinute = 20;
 
     public TrustedRecipientsControl(
         iTrustedRecipientMapper trustedRecipientMapper,
         iNotificationSender notification,
-        AuditLogControl? auditLogControl = null)
+        AuditLogControl? auditLogControl = null,
+        iRateLimitCountersMapper? rateLimitMapper = null)
     {
         this.trustedRecipientMapper = trustedRecipientMapper;
         this.notification = notification;
         this.auditLogControl = auditLogControl;
+        this.rateLimitMapper = rateLimitMapper;
     }
 
     public async Task<TrustedRecipientResponse> AddTrustedRecipientAsync(Guid userId, CreateTrustedRecipientRequest request, CancellationToken cancellationToken)
     {
+        if (rateLimitMapper is not null)
+        {
+            var count = await rateLimitMapper.IncrementAndGetAsync($"recipientadd:{userId}", ScopeType.USER, ActionType.TRUSTED_RECIPIENT_ADD, 1);
+            if (count > MaxAddsPerMinute)
+            {
+                throw new RateLimitExceededException("Too many trusted recipients added in a short time. Wait a moment and try again.");
+            }
+        }
+
         ValidateLabel(request.RecipientLabel);
         ValidateRecipientAddress(request.RecipientAddress);
 

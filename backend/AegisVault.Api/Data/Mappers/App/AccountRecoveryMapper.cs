@@ -56,6 +56,28 @@ public class AccountRecoveryMapper : iAccountRecoveryMapper
             .ToListAsync();
     }
 
+    public async Task<List<RecoveryCode>> FindActiveEmailOtpCodesAsync(Guid userId)
+    {
+        var otpType = RecoveryCodeType.EMAIL_OTP;
+        var now = DateTimeOffset.UtcNow;
+        return await _context.RecoveryCodes
+            .AsNoTracking()
+            .Where(c => c.UserId == userId
+                && c.CodeType == otpType
+                && c.ConsumedAt == null
+                && c.ExpiresAt > now)
+            .ToListAsync();
+    }
+
+    // conditional update: only the first caller flips consumed_at, so a code can't be used twice
+    public async Task<bool> TryConsumeRecoveryCodeAsync(Guid recoveryCodeId)
+    {
+        var affected = await _context.RecoveryCodes
+            .Where(c => c.RecoveryCodeId == recoveryCodeId && c.ConsumedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.ConsumedAt, DateTimeOffset.UtcNow));
+        return affected > 0;
+    }
+
     // only deletes unused codes, consumed rows stay as an audit trail
     public async Task DeleteActiveBackupCodesAsync(Guid userId)
     {

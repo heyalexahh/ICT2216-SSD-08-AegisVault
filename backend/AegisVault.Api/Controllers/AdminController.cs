@@ -1,7 +1,6 @@
-using System.Security.Claims;
-using System.IdentityModel.Tokens.Jwt;
 using AegisVault.Api.Domain.Controls;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Middleware;
 using AegisVault.Api.Services.App;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -13,8 +12,11 @@ namespace AegisVault.Api.Controllers;
 // and no access to audit/transactions/wallets/recipients (SFR-6.1)
 [ApiController]
 [Route("api/admin")]
+// AdminActionAuditFilter audits every mutating action here automatically (FR-6.2), so a
+// new admin endpoint can't go unlogged by forgetting an emit call.
 [Authorize(Roles = "ADMINISTRATOR")]
-public class AdminController : ControllerBase
+[ServiceFilter(typeof(AdminActionAuditFilter))]
+public class AdminController : BaseApiController
 {
     private readonly AdminUserManagementControl _adminControl;
     private readonly AccountRecoveryControl _recoveryControl;
@@ -85,7 +87,7 @@ public class AdminController : ControllerBase
         }
     }
 
-    // shared error mapping for disable/enable/unlock
+    // shared error mapping for disable/enable/unlock (the filter audits the success)
     private async Task<IActionResult> RunAccountAction(Func<Task<UserAccount>> action)
     {
         try
@@ -114,13 +116,8 @@ public class AdminController : ControllerBase
         return StatusCode(StatusCodes.Status500InternalServerError, new { error = "An unexpected error occurred." });
     }
 
-    // same claim lookup as WebPortalController
-    private Guid GetAdminId()
-    {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        return Guid.TryParse(claim, out var id) ? id : Guid.Empty;
-    }
+    // the authenticated admin's own user id (BaseApiController does the claim lookup)
+    private Guid GetAdminId() => GetAuthenticatedUserId() ?? Guid.Empty;
 
     private static AdminUserSummaryResponse ToSummary(UserAccount account) => new(
         account.UserId,

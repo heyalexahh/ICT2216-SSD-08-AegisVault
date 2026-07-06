@@ -11,6 +11,8 @@ public class UserCredentials
     public DateTimeOffset? LockedUntil { get; set; }
     public DateTimeOffset? PasswordChangedAt { get; set; }
     public DateTimeOffset? TotpRotatedAt { get; set; }
+    // last TOTP step we accepted, so the same code can't be replayed inside its ~90s window
+    public long? TotpLastStep { get; set; }
 
     public UserAccount? User { get; set; }
 }

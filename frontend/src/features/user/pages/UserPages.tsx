@@ -394,10 +394,6 @@ function WalletModal({ state, onClose, onSaved }: { state: WalletModalState; onC
   );
 }
 
-export function WalletFormPage() {
-  return <div className="admin-page"><PageSection title="Add Wallet Profile" subtitle="Never enter private keys or seed phrases."><form className="risk-section"><input className="text-input" aria-label="Wallet label" placeholder="Wallet label" /><input className="text-input" aria-label="Wallet address" placeholder="Wallet address" /><select className="text-input" aria-label="Blockchain network"><option>Ethereum</option><option>Bitcoin</option><option>Polygon</option></select><textarea className="text-input" aria-label="Description" placeholder="Optional description" /><button className="primary-button inline-button" type="button">Save Wallet</button><Link className="secondary-button inline-button" to="/app/wallets">Cancel</Link></form></PageSection></div>;
-}
-
 export function WalletDetailsPage() {
   const { walletId } = useParams();
   const id = walletId ?? "";

@@ -79,7 +79,9 @@ namespace AegisVault.Api.Services.App
             if (user == null) return true;
 
             string rawCode = GenerateNumericCode(8); // NFSR-4.1: email OTP is at least 8 chars
-            string codeHash = HashToken(rawCode);
+            // bcrypt, not a bare SHA-256: a leaked DB alone can't brute-force an 8-digit code offline,
+            // and there's no reversible lookup by hash (we BCrypt.Verify, same as backup codes)
+            string codeHash = BCrypt.Net.BCrypt.HashPassword(rawCode, AuthenticationControl.BcryptWorkFactor);
 
             var recoveryCode = new RecoveryCode
             {
@@ -142,30 +144,23 @@ namespace AegisVault.Api.Services.App
         public async Task<bool> VerifyResetCodeAsync(string email, string code)
         {
             var user = await _userAccountMapper.FindByUsernameAsync(email);
-            if (user == null) return false;
+            if (user == null || string.IsNullOrWhiteSpace(code)) return false;
 
-            string codeHash = HashToken(code);
-            var record = await _recoveryMapper.FindRecoveryCodeAsync(codeHash);
-
-            if (record == null || record.UserId != user.UserId) return false;
-            if (record.ExpiresAt < DateTimeOffset.UtcNow) return false;
-            if (record.ConsumedAt != null) return false;
-
-            return true;
+            // OTPs are bcrypt now, so pull the user's active codes and verify each (the query already
+            // drops expired and consumed ones)
+            var active = await _recoveryMapper.FindActiveEmailOtpCodesAsync(user.UserId);
+            return active.Any(c => BCrypt.Net.BCrypt.Verify(code, c.CodeHash));
         }
 
         // 3. Reset the password directly without the old password.
         public async Task<PasswordResetOutcome> ResetPasswordAsync(string email, string code, string newPassword)
         {
             var user = await _userAccountMapper.FindByUsernameAsync(email);
-            if (user == null) return PasswordResetOutcome.InvalidCode;
+            if (user == null || string.IsNullOrWhiteSpace(code)) return PasswordResetOutcome.InvalidCode;
 
-            string codeHash = HashToken(code);
-            var record = await _recoveryMapper.FindRecoveryCodeAsync(codeHash);
-
-            if (record == null || record.UserId != user.UserId) return PasswordResetOutcome.InvalidCode;
-            if (record.ExpiresAt < DateTimeOffset.UtcNow) return PasswordResetOutcome.InvalidCode;
-            if (record.ConsumedAt != null) return PasswordResetOutcome.InvalidCode;
+            var active = await _recoveryMapper.FindActiveEmailOtpCodesAsync(user.UserId);
+            var matched = active.FirstOrDefault(c => BCrypt.Net.BCrypt.Verify(code, c.CodeHash));
+            if (matched is null) return PasswordResetOutcome.InvalidCode;
 
             // reuse check runs AFTER code validation, otherwise this becomes a password oracle.
             // code isn't consumed on this rejection so the user can retry with a different password
@@ -174,9 +169,14 @@ namespace AegisVault.Api.Services.App
                 return PasswordResetOutcome.PasswordReused;
             }
 
+            // consume atomically; if a concurrent request already spent it, treat this as invalid
+            if (!await _recoveryMapper.TryConsumeRecoveryCodeAsync(matched.RecoveryCodeId))
+            {
+                return PasswordResetOutcome.InvalidCode;
+            }
+
             string newPasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword, AuthenticationControl.BcryptWorkFactor);
             await _credentialMapper.UpdatePasswordHashAsync(user.UserId, newPasswordHash);
-            await _recoveryMapper.UpdateRecoveryCodeStatusAsync(record.RecoveryCodeId, true);
             // SFR-1.12: kill all sessions so anyone already inside gets kicked out
             await _sessionMapper.RevokeAllForUserAsync(user.UserId);
             await AuditPasswordResetSuccessAsync(user.UserId, user.Role.ToString(), "EMAIL_OTP");
@@ -217,8 +217,8 @@ namespace AegisVault.Api.Services.App
         public Task<List<RecoveryCode>> PeekActiveBackupCodesAsync(Guid userId)
             => _recoveryMapper.FindActiveBackupCodesAsync(userId);
 
-        // 5. SFR-1.16: consumes the code on success. small race window between find and
-        // mark-consumed, but codes are single-use so exposure is tiny
+        // 5. SFR-1.16: consumes the code on success. the consume is a conditional update, so if two
+        // requests race on the same code only one of them wins and the code is never spent twice.
         public async Task<bool> VerifyAndConsumeBackupCodeAsync(Guid userId, string code)
         {
             if (string.IsNullOrWhiteSpace(code)) return false;
@@ -227,8 +227,7 @@ namespace AegisVault.Api.Services.App
             {
                 if (BCrypt.Net.BCrypt.Verify(code, candidate.CodeHash))
                 {
-                    await _recoveryMapper.UpdateRecoveryCodeStatusAsync(candidate.RecoveryCodeId, true);
-                    return true;
+                    return await _recoveryMapper.TryConsumeRecoveryCodeAsync(candidate.RecoveryCodeId);
                 }
             }
             return false;
@@ -251,9 +250,14 @@ namespace AegisVault.Api.Services.App
                 return PasswordResetOutcome.PasswordReused;
             }
 
+            // consume atomically before touching the password; a lost race means someone else already used it
+            if (!await _recoveryMapper.TryConsumeRecoveryCodeAsync(matched.RecoveryCodeId))
+            {
+                return PasswordResetOutcome.InvalidCode;
+            }
+
             string newPasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword, AuthenticationControl.BcryptWorkFactor);
             await _credentialMapper.UpdatePasswordHashAsync(user.UserId, newPasswordHash);
-            await _recoveryMapper.UpdateRecoveryCodeStatusAsync(matched.RecoveryCodeId, true);
             await _sessionMapper.RevokeAllForUserAsync(user.UserId);
             await AuditPasswordResetSuccessAsync(user.UserId, user.Role.ToString(), "BACKUP_CODE");
             return PasswordResetOutcome.Success;
@@ -327,13 +331,6 @@ namespace AegisVault.Api.Services.App
                 chars[i] = (char)('0' + (buffer[i] % 10));
             }
             return new string(chars);
-        }
-
-        private static string HashToken(string token)
-        {
-            using var sha256 = SHA256.Create();
-            byte[] hashedBytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(token));
-            return Convert.ToBase64String(hashedBytes);
         }
     }
 }

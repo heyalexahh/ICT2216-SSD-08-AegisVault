@@ -112,6 +112,7 @@ public class AppDbContext : DbContext
             entity.Property(credentials => credentials.LockedUntil).HasColumnName("locked_until");
             entity.Property(credentials => credentials.PasswordChangedAt).HasColumnName("password_changed_at");
             entity.Property(credentials => credentials.TotpRotatedAt).HasColumnName("totp_rotated_at");
+            entity.Property(credentials => credentials.TotpLastStep).HasColumnName("totp_last_step");
             entity.HasIndex(credentials => credentials.UserId).IsUnique();
             entity.HasOne(credentials => credentials.User)
                 .WithOne(user => user.Credentials)

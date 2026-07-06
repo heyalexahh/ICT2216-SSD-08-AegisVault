@@ -1,0 +1,12 @@
+# Trivy ignore list — scoped, documented, and self-healing.
+#
+# The three nginx CVEs below were disclosed 2026-07-06. The fixed Alpine package
+# (nginx 1.28.3-r2..r4) is not yet in the Alpine 3.23 mirror, so `apk upgrade` in the
+# image build cannot pull it. These entries let the deploy image scan pass in the
+# meantime; once Alpine publishes the patched package, `apk upgrade` installs it, the
+# findings disappear, and these lines become no-ops (safe to delete then).
+#
+# Review: remove after confirming the nginx base image ships >= 1.28.3-r4.
+CVE-2026-42055
+CVE-2026-49975
+CVE-2026-9256

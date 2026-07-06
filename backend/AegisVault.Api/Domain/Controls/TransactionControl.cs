@@ -12,25 +12,45 @@ public class TransactionControl
 {
     private readonly iTransactionRecordMapper transactionMapper;
     private readonly iRiskEvaluationReadMapper riskEvaluationReadMapper;
+    private readonly iWalletProfileMapper walletProfileMapper;
     private readonly RiskEvaluationControl riskEvaluationControl;
     private readonly iReauthentication reauthenticationControl;
     private readonly iNotificationSender notification;
     private readonly AuditLogControl? auditLogControl;
+    private readonly iRateLimitCountersMapper? rateLimitMapper;
+
+    // a legit user won't submit anywhere near this many a minute; it's here to stop a hijacked
+    // session machine-gunning transactions
+    private const int MaxSubmitsPerMinute = 30;
 
     public TransactionControl(
         iTransactionRecordMapper transactionMapper,
         iRiskEvaluationReadMapper riskEvaluationReadMapper,
+        iWalletProfileMapper walletProfileMapper,
         RiskEvaluationControl riskEvaluationControl,
         iReauthentication reauthenticationControl,
         iNotificationSender notification,
-        AuditLogControl? auditLogControl = null)
+        AuditLogControl? auditLogControl = null,
+        iRateLimitCountersMapper? rateLimitMapper = null)
     {
         this.transactionMapper = transactionMapper;
         this.riskEvaluationReadMapper = riskEvaluationReadMapper;
+        this.walletProfileMapper = walletProfileMapper;
         this.riskEvaluationControl = riskEvaluationControl;
         this.reauthenticationControl = reauthenticationControl;
         this.notification = notification;
         this.auditLogControl = auditLogControl;
+        this.rateLimitMapper = rateLimitMapper;
+    }
+
+    private async Task ThrottleSubmitsAsync(Guid userId)
+    {
+        if (rateLimitMapper is null) return;
+        var count = await rateLimitMapper.IncrementAndGetAsync($"txnsubmit:{userId}", ScopeType.USER, ActionType.TRANSACTION_SUBMIT, 1);
+        if (count > MaxSubmitsPerMinute)
+        {
+            throw new RateLimitExceededException("Too many transactions in a short time. Wait a moment and try again.");
+        }
     }
 
     public async Task<TransactionResponse> SubmitTransactionAsync(
@@ -38,9 +58,24 @@ public class TransactionControl
         SubmitTransactionRequest request,
         CancellationToken cancellationToken)
     {
+        await ThrottleSubmitsAsync(userId);
+
         if (string.IsNullOrWhiteSpace(request.RecipientAddress))
         {
             throw new InvalidOperationException("Recipient address is required.");
+        }
+
+        // SFR-4.1: the wallet the transaction is charged against must belong to the
+        // submitter. "not found" for someone else's wallet so ids can't be probed (IDOR guard).
+        var wallet = await walletProfileMapper.GetByIdAsync(request.WalletProfileId, cancellationToken);
+        if (wallet is null || wallet.UserId != userId)
+        {
+            throw new KeyNotFoundException("Wallet profile not found.");
+        }
+
+        if (!wallet.IsActive)
+        {
+            throw new InvalidOperationException("Cannot submit a transaction for a deactivated wallet profile.");
         }
 
         var now = DateTimeOffset.UtcNow;

@@ -11,11 +11,13 @@ using AegisVault.Api.Domain.Services;
 using AegisVault.Api.Services.App;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 
@@ -164,6 +166,8 @@ builder.Services.AddScoped<iReauthentication, AuthenticatorAdapter>();
 
 // Admin account management (FR-6.1 / FR-6.2).
 builder.Services.AddScoped<AdminUserManagementControl>();
+// audits every mutating admin request automatically (FR-6.2)
+builder.Services.AddScoped<AegisVault.Api.Middleware.AdminActionAuditFilter>();
 
 // Auth Mappers.
 builder.Services.AddScoped<iUserAccountMapper, UserAccountMapper>();
@@ -179,8 +183,21 @@ builder.Services.AddScoped<iNotificationEmailClient, SmtpEmailClient>();
 // JWT bearer, but the token comes from the httpOnly cookie instead of the Authorization header.
 // the jti session lookup in OnTokenValidated is what makes logout actually work
 var jwtCfg = builder.Configuration.GetSection("Jwt");
-var jwtSigningKey = jwtCfg["SigningKey"]
-    ?? throw new InvalidOperationException("Jwt:SigningKey is not configured.");
+var jwtSigningKey = jwtCfg["SigningKey"];
+if (string.IsNullOrWhiteSpace(jwtSigningKey))
+{
+    // nothing committed to source. in Development we mint a throwaway key so `dotnet run` works out
+    // of the box (tokens just don't survive a restart). anywhere else a real key is required - we'd
+    // rather fail startup than run on a missing or guessable secret.
+    if (builder.Environment.IsDevelopment())
+    {
+        jwtSigningKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+    }
+    else
+    {
+        throw new InvalidOperationException("Jwt:SigningKey is not configured.");
+    }
+}
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -241,10 +258,45 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 var slid = now.AddMinutes(idleMinutes);
                 var absolute = session.IssuedAt.AddHours(absoluteHours);
                 await mapper.TouchAsync(jti, slid < absolute ? slid : absolute);
+            },
+            // a signed-in caller hitting a route their role can't reach (say a USER poking /api/admin/*)
+            // used to leave no trace. record it so the auditor can see privilege probing. AppendSafeAsync
+            // swallows its own errors, so this never throws back into the request.
+            OnForbidden = async ctx =>
+            {
+                var auditLog = ctx.HttpContext.RequestServices.GetService<AuditLogControl>();
+                var sub = ctx.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                    ?? ctx.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+                if (auditLog is not null && Guid.TryParse(sub, out var actorId))
+                {
+                    var role = ctx.Principal?.FindFirst(ClaimTypes.Role)?.Value ?? "USER";
+                    await auditLog.AppendSafeAsync(
+                        AuditEventType.ACCESS_DENIED,
+                        AuditSeverity.MEDIUM,
+                        $"Access denied to {ctx.HttpContext.Request.Method} {ctx.HttpContext.Request.Path}.",
+                        actorId,
+                        role,
+                        AuditTargetType.USER_ACCOUNT,
+                        actorId,
+                        null,
+                        ctx.HttpContext.RequestAborted);
+                }
             }
         };
     });
 builder.Services.AddAuthorization();
+
+// nginx terminates TLS and proxies plain HTTP to us, so trust X-Forwarded-Proto/-For (it always
+// sets them). without this Request.IsHttps is always false, which quietly drops the Secure cookie
+// flag and HSTS, and lumps every client's login rate limit onto the proxy's one IP. in prod only
+// nginx binds host ports (the backend binds none), so trusting the single hop is safe.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 // CORS for the SPA dev origin (prod origins come in via env)
 var allowedOrigins = (builder.Configuration["Cors:AllowedOrigins"] ?? "")
@@ -267,6 +319,10 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 var app = builder.Build();
 
+// Must run before anything reads Request.IsHttps / RemoteIpAddress (security headers,
+// cookie Secure flag, rate limiting) so they see the real client scheme and IP.
+app.UseForwardedHeaders();
+
 // FSR-3.2/3.4/3.5, GSR-2.1: catch-all so unhandled errors log server-side and return generic JSON
 app.UseMiddleware<AegisVault.Api.Middleware.GlobalExceptionMiddleware>();
 
@@ -280,7 +336,7 @@ app.Use(async (context, next) =>
     headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
     if (context.Request.IsHttps)
     {
-        headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+        headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload";
     }
     await next();
 });

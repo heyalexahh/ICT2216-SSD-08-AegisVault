@@ -1,4 +1,4 @@
-# AegisVault — PRODUCTION stack (server: /opt/aegisvault/docker-compose.yml)
+# AegisVault - PRODUCTION stack (server: /opt/aegisvault/docker-compose.yml)
 # Three network tiers (FSR-8.1/8.2/8.3): edge (nginx public), app (proxy + backend egress),
 # data (databases, internal-only). Images pinned to immutable @sha256 digests (FSR-7.3):
 # the GHCR app-image digests come from CI via *_IMAGE_DIGEST env vars.
@@ -12,8 +12,10 @@ services:
     image: ghcr.io/${GHCR_OWNER}/aegisvault-nginx@${NGINX_IMAGE_DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000000000}
     restart: unless-stopped
     ports:
+      # Only 443 is published; your SSL terminates here. No port 80 listener at all, which removes
+      # the plaintext HTTP surface entirely (no SSL-strip window). Note: clients that type http://
+      # will get connection-refused rather than a redirect - expected with an HTTPS-only edge.
       - "443:443"
-      - "80:80"            # redirects to 443
     volumes:
       # mount the origin TLS cert/key (Cloudflare Origin cert in prod)
       - ./nginx/certs:/etc/nginx/certs:ro
@@ -61,7 +63,53 @@ services:
       app:      # egress to approved externals (SMTP, block explorer) + nginx proxy
       data:     # reach the databases
     depends_on:
-      db-app:   { condition: service_healthy }
+      db-app:        { condition: service_healthy }
+      db-audit:      { condition: service_healthy }
+      migrate-app:   { condition: service_completed_successfully }
+      migrate-audit: { condition: service_completed_successfully }
+
+  # Flyway applies schema migrations before the backend starts. db-app has no initdb bootstrap, so
+  # Flyway's V1 baseline provisions its schema from scratch; db-audit is initdb-provisioned, so
+  # baselineOnMigrate stamps it at V1 and applies V2+. Runs on the internal data network only (the
+  # image is pulled by the host, not over the container network). Owner creds, never audit_writer.
+  migrate-app:
+    image: flyway/flyway:11-alpine@sha256:df06535dfd6559ae5f0628c4761013dfa4ea6a30cf6e34294931d8091f55a18f
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db-app:5432/aegisvault
+      FLYWAY_USER: aegis
+      FLYWAY_PASSWORD: ${APP_DB_PASSWORD}
+      FLYWAY_SCHEMAS: users
+      FLYWAY_DEFAULT_SCHEMA: users
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_BASELINE_ON_MIGRATE: "true"
+      FLYWAY_BASELINE_VERSION: "1"
+      FLYWAY_CONNECT_RETRIES: "30"
+    volumes:
+      - ./database/migrations/app:/flyway/sql:ro
+    networks:
+      data:
+    depends_on:
+      db-app: { condition: service_healthy }
+
+  migrate-audit:
+    image: flyway/flyway:11-alpine@sha256:df06535dfd6559ae5f0628c4761013dfa4ea6a30cf6e34294931d8091f55a18f
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db-audit:5432/aegisvault_audit
+      FLYWAY_USER: audit_owner
+      FLYWAY_PASSWORD: ${AUDIT_OWNER_PASSWORD}
+      FLYWAY_SCHEMAS: audit
+      FLYWAY_DEFAULT_SCHEMA: audit
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_BASELINE_ON_MIGRATE: "true"
+      FLYWAY_BASELINE_VERSION: "1"
+      FLYWAY_CONNECT_RETRIES: "30"
+    volumes:
+      - ./database/migrations/audit:/flyway/sql:ro
+    networks:
+      data:
+    depends_on:
       db-audit: { condition: service_healthy }
 
   db-app:

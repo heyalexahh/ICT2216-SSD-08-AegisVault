@@ -20,7 +20,7 @@ namespace AegisVault.Api.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
-    public class WebPortalController : ControllerBase
+    public class WebPortalController : BaseApiController
     {
         private const string SessionCookieName = "aegis_session";
         private const string PendingCookieName = "aegis_pending";
@@ -77,21 +77,9 @@ namespace AegisVault.Api.Controllers
             }
             catch (InvalidOperationException)
             {
-                // special-case accounts that registered but never finished TOTP setup,
-                // otherwise people get stuck not realising they can just sign in to finish
-                var existing = await _accountControl.GetUserProfileAsync(request.Email);
-                if (existing is not null)
-                {
-                    var credentials = await _credentialMapper.FindCredentialByUserIdAsync(existing.UserId);
-                    if (credentials is not null && !credentials.TotpEnabled)
-                    {
-                        return BadRequest(new
-                        {
-                            Error = "An account with this email exists but two-factor setup wasn't completed. Sign in with your password to finish setting up two-factor authentication.",
-                        });
-                    }
-                }
-                return BadRequest(new { Error = "An account with this email already exists." });
+                // Don't leak whether the email is already taken — keeps enumeration off the table.
+                // People who forgot they registered can hit login or the recovery page instead.
+                return BadRequest(new { Error = "Registration could not be completed. If you already have an account, try signing in or use account recovery." });
             }
         }
 
@@ -619,13 +607,6 @@ namespace AegisVault.Api.Controllers
                 SameSite = SameSiteMode.Strict,
                 Path = "/",
             });
-        }
-
-        private Guid? GetAuthenticatedUserId()
-        {
-            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-            return Guid.TryParse(userIdClaim, out var userId) ? userId : null;
         }
 
         private static string FormatManualKey(string secret)

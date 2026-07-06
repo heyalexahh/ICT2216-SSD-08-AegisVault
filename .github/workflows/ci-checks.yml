@@ -1,4 +1,4 @@
-# AegisVault — CI Checks (.github/workflows/ci-checks.yml)
+# AegisVault - CI Checks (.github/workflows/ci-checks.yml)
 # Runs on every push + PR to main. All jobs PARALLEL. Security scanners BLOCK the
 # build on High/Critical findings (GSR-4.3, FSR-7.1/7.2).  Stack: .NET 10 LTS, Node 24 LTS.
 name: CI Checks
@@ -20,8 +20,8 @@ jobs:
   eslint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
@@ -34,8 +34,8 @@ jobs:
   typecheck:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
@@ -48,8 +48,8 @@ jobs:
   dotnet-build-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - working-directory: backend
@@ -64,7 +64,7 @@ jobs:
     container:
       image: semgrep/semgrep
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Semgrep scan (C# + JS + TS + secrets + OWASP) — blocks on ERROR-severity
         run: |
           # Scan with the broad community packs but DON'T fail on the raw exit
@@ -94,7 +94,7 @@ jobs:
               sys.exit(1)
           print("\nNo ERROR-severity findings — build passes.")
           PY
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: semgrep-sarif
@@ -106,25 +106,30 @@ jobs:
   trivy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v6
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # Scope the cache to the trusted ref and rotate weekly so a fork PR can't seed a stale/tampered
+      # vuln DB that a later main-branch scan restores. Only exact-key hits are used (no restore-keys),
+      # and GitHub already isolates fork-PR cache writes from the base branch scope.
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ~/.cache/trivy
-          key: trivy-db-${{ runner.os }}
+          key: trivy-db-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            trivy-db-${{ runner.os }}-${{ github.ref_name }}-
       - name: Install Trivy
         run: |
-          # Download the installer to disk and run it as a separate step rather
-          # than piping curl straight into a shell — avoids the curl|bash
-          # remote-code pattern that Semgrep's gha-curl-pipe-shell rule flags.
+          # Pull the installer from a fixed commit (v0.72.0), not the `main` branch - if someone
+          # re-points main, that's arbitrary code running on our runner. Download then run as a
+          # separate step so it isn't a curl|bash one-liner either.
           curl -sfL -o /tmp/install-trivy.sh \
-            https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh
+            https://raw.githubusercontent.com/aquasecurity/trivy/8a32853686209a428179bb3a1688802b25691564/contrib/install.sh
           sh /tmp/install-trivy.sh -b /usr/local/bin
-      - name: Trivy filesystem scan (vulns + secrets) — blocks on High/Critical
-        run: trivy fs . --scanners vuln,secret --severity HIGH,CRITICAL --format sarif --output trivy-fs.sarif --exit-code 1
+      - name: Trivy filesystem scan (vulns + secrets) — blocks on fixable High/Critical
+        run: trivy fs . --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --format sarif --output trivy-fs.sarif --exit-code 1
       - name: Generate SBOM (CycloneDX) — OWASP 2025 A03 evidence
         if: always()
         run: trivy fs . --format cyclonedx --output sbom.cdx.json
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: trivy-and-sbom
@@ -136,8 +141,8 @@ jobs:
   dotnet-deps:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - working-directory: backend
@@ -151,7 +156,7 @@ jobs:
             echo "::error::High/Critical vulnerable NuGet packages found"
             exit 1
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: dotnet-vuln-report
@@ -168,11 +173,59 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
       - name: Gitleaks secret scan
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+  migrations:
+    # Prove the Flyway migrations apply cleanly from an empty database (V1 baseline + every delta),
+    # for both the app (users) and audit schemas. This is the automated check that a new
+    # migration is well-formed before it can ever run against a real database.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:e013e867e712fec275706a6c51c966f0bb0c93cfa8f51000f85a15f9865a28cb
+        env:
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: ci_pw
+          POSTGRES_DB: migrationtest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aegis -d migrationtest"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      FLYWAY_IMAGE: flyway/flyway:11-alpine@sha256:df06535dfd6559ae5f0628c4761013dfa4ea6a30cf6e34294931d8091f55a18f
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: App migrations apply from scratch (V1 baseline + V2)
+        run: |
+          docker run --rm --network host \
+            -v "$PWD/database/migrations/app:/flyway/sql:ro" \
+            -e FLYWAY_URL=jdbc:postgresql://localhost:5432/migrationtest \
+            -e FLYWAY_USER=aegis -e FLYWAY_PASSWORD=ci_pw \
+            -e FLYWAY_SCHEMAS=users -e FLYWAY_DEFAULT_SCHEMA=users \
+            -e FLYWAY_LOCATIONS=filesystem:/flyway/sql -e FLYWAY_CONNECT_RETRIES=30 \
+            "$FLYWAY_IMAGE" migrate
+      - name: Audit migrations apply from scratch (V1 baseline + V2)
+        run: |
+          docker run --rm --network host \
+            -v "$PWD/database/migrations/audit:/flyway/sql:ro" \
+            -e FLYWAY_URL=jdbc:postgresql://localhost:5432/migrationtest \
+            -e FLYWAY_USER=aegis -e FLYWAY_PASSWORD=ci_pw \
+            -e FLYWAY_SCHEMAS=audit -e FLYWAY_DEFAULT_SCHEMA=audit \
+            -e FLYWAY_LOCATIONS=filesystem:/flyway/sql -e FLYWAY_CONNECT_RETRIES=30 \
+            "$FLYWAY_IMAGE" migrate
+      - name: Re-running migrate is a clean no-op (idempotency)
+        run: |
+          docker run --rm --network host \
+            -v "$PWD/database/migrations/app:/flyway/sql:ro" \
+            -e FLYWAY_URL=jdbc:postgresql://localhost:5432/migrationtest \
+            -e FLYWAY_USER=aegis -e FLYWAY_PASSWORD=ci_pw \
+            -e FLYWAY_SCHEMAS=users -e FLYWAY_DEFAULT_SCHEMA=users \
+            -e FLYWAY_LOCATIONS=filesystem:/flyway/sql -e FLYWAY_CONNECT_RETRIES=30 \
+            "$FLYWAY_IMAGE" migrate

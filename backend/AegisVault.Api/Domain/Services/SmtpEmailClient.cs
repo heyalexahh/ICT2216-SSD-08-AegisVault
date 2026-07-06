@@ -26,10 +26,12 @@ public sealed class SmtpEmailClient : iNotificationEmailClient
 
         if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(fromAddress))
         {
+            // Never log the code — it is a live single-use credential. Anyone with log access
+            // could otherwise complete an account takeover. Log only that delivery was skipped.
             _logger.LogWarning(
-                "SMTP not configured; would have sent password reset code {Code} to {Email}. " +
+                "SMTP not configured; skipping password reset email to {Email}. " +
                 "Set Email:Host and Email:FromAddress to enable delivery.",
-                code, toEmail);
+                toEmail);
             return;
         }
 

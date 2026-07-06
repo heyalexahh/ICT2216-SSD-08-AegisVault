@@ -13,7 +13,7 @@ public enum NotificationEventType { [PgName("LOGIN_FAILURE")] LOGIN_FAILURE, [Pg
 public enum NotificationChannel { [PgName("WEB")] WEB, [PgName("EMAIL")] EMAIL }
 public enum DeliveryStatus { [PgName("PENDING")] PENDING, [PgName("SENT")] SENT, [PgName("FAILED")] FAILED }
 public enum ScopeType { [PgName("IP")] IP, [PgName("ACCOUNT")] ACCOUNT, [PgName("EMAIL")] EMAIL, [PgName("USER")] USER }
-public enum ActionType { [PgName("LOGIN")] LOGIN, [PgName("TOTP_VERIFY")] TOTP_VERIFY, [PgName("ACCOUNT_RECOVERY")] ACCOUNT_RECOVERY, [PgName("REGISTER")] REGISTER, [PgName("AUDIT_EXPORT")] AUDIT_EXPORT, [PgName("TRANSACTION_SUBMIT")] TRANSACTION_SUBMIT }
+public enum ActionType { [PgName("LOGIN")] LOGIN, [PgName("TOTP_VERIFY")] TOTP_VERIFY, [PgName("ACCOUNT_RECOVERY")] ACCOUNT_RECOVERY, [PgName("REGISTER")] REGISTER, [PgName("AUDIT_EXPORT")] AUDIT_EXPORT, [PgName("TRANSACTION_SUBMIT")] TRANSACTION_SUBMIT, [PgName("TRUSTED_RECIPIENT_ADD")] TRUSTED_RECIPIENT_ADD }
 public enum RiskParameterDataType { [PgName("INTEGER")] INTEGER, [PgName("DECIMAL")] DECIMAL, [PgName("BOOLEAN")] BOOLEAN, [PgName("STRING")] STRING, [PgName("DURATION")] DURATION }
 public enum NetworkType { [PgName("SEPOLIA")] SEPOLIA, [PgName("HOLESKY")] HOLESKY }
 public enum RecipientStatus { [PgName("ACTIVE")] ACTIVE, [PgName("REMOVED")] REMOVED, [PgName("DISABLED")] DISABLED }

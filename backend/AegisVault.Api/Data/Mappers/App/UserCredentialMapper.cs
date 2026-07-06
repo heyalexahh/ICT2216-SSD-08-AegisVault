@@ -83,4 +83,16 @@ public class UserCredentialMapper : iUserCredentialMapper
         }
     }
 
+    public async Task UpdateTotpLastStepAsync(Guid userId, long step)
+    {
+        var credential = await _context.UserCredentials
+            .FirstOrDefaultAsync(c => c.UserId == userId);
+
+        if (credential != null)
+        {
+            credential.TotpLastStep = step;
+            await _context.SaveChangesAsync();
+        }
+    }
+
 }

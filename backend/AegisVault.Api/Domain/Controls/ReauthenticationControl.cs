@@ -55,37 +55,34 @@ namespace AegisVault.Api.Services.App
             return challenge;
         }
 
-        // 2. Verifies the token and consumes the challenge immediately (UML: Verify)
-        public async Task<bool> VerifyAndConsumeChallengeAsync(Guid challengeId, string token)
+        // 2. Verify a challenge token and consume it. Single-use and 5-minute expiry (SFR-4.6 / NFSR-3.3).
+        public async Task<bool> VerifyAndConsumeChallengeAsync(Guid challengeId, string rawToken)
         {
             var challenge = await _challengeMapper.FindChallengeByIdAsync(challengeId);
-            if (challenge == null) return false;
+            if (challenge is null) return false;
 
             if (challenge.ExpiresAt < DateTimeOffset.UtcNow)
             {
                 await _challengeMapper.UpdateChallengeStatusAsync(challengeId, ChallengeStatus.EXPIRED);
-                // await _auditLog.LogReauthFailedAsync(challengeId, "Token expired");
                 return false;
             }
 
-            if (challenge.Status != ChallengeStatus.PENDING)
-            {
-                return false;
-            }
+            // already used (or otherwise not pending) can't be replayed
+            if (challenge.Status != ChallengeStatus.PENDING) return false;
 
-            // SFR-1.7: constant-time compare so token verification doesn't leak via timing
-            string submittedTokenHash = HashToken(token);
-            var match = CryptographicOperations.FixedTimeEquals(
-                Encoding.UTF8.GetBytes(submittedTokenHash),
-                Encoding.UTF8.GetBytes(challenge.ChallengeTokenHash));
-            if (!match)
+            // constant-time compare so a wrong token can't be timed (SFR-1.7)
+            var providedHash = HashToken(rawToken ?? string.Empty);
+            var matches = CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(providedHash),
+                Encoding.UTF8.GetBytes(challenge.ChallengeTokenHash ?? string.Empty));
+
+            if (!matches)
             {
                 await _challengeMapper.UpdateChallengeStatusAsync(challengeId, ChallengeStatus.FAILED);
                 return false;
             }
 
             await _challengeMapper.UpdateChallengeStatusAsync(challengeId, ChallengeStatus.VERIFIED);
-            // await _auditLog.LogReauthSuccessAsync(challengeId); (need to check auditlog)
             return true;
         }
 

@@ -1,7 +1,5 @@
 namespace AegisVault.Api.Controllers;
 
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using AegisVault.Api.Domain.Controls;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 // FSR-5.4: every endpoint requires authentication; server-side, never client-trusted
 [ApiController]
 [Authorize]
-public class UserRiskParametersController : ControllerBase
+public class UserRiskParametersController : BaseApiController
 {
     private readonly SystemRiskParametersControl systemRiskParametersControl;
     private readonly UserRiskThresholdsControl userRiskThresholdsControl;
@@ -88,13 +86,8 @@ public class UserRiskParametersController : ControllerBase
         }
     }
 
-    // same claim lookup as the other controllers
+    // BaseApiController does the claim lookup; both names return the caller's user id
     private Guid GetAdminId() => GetUserId();
 
-    private Guid GetUserId()
-    {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        return Guid.TryParse(claim, out var id) ? id : Guid.Empty;
-    }
+    private Guid GetUserId() => GetAuthenticatedUserId() ?? Guid.Empty;
 }

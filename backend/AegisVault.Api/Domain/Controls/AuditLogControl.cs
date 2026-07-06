@@ -1,6 +1,8 @@
 using AegisVault.Api.Data.Interfaces.Audit;
 using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Services;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AegisVault.Api.Domain.Controls;
 
@@ -10,18 +12,26 @@ public sealed class AuditLogControl
     private readonly iAuditHashingService hashing;
     private readonly iAuditSigningService signing;
     private readonly AuditCanonicalizer canonicalizer;
+    private readonly ILogger<AuditLogControl> logger;
 
     public AuditLogControl(
         iAuditLogMapper auditLogMapper,
         iAuditHashingService hashing,
         iAuditSigningService signing,
-        AuditCanonicalizer canonicalizer)
+        AuditCanonicalizer canonicalizer,
+        ILogger<AuditLogControl>? logger = null)
     {
         this.auditLogMapper = auditLogMapper;
         this.hashing = hashing;
         this.signing = signing;
         this.canonicalizer = canonicalizer;
+        this.logger = logger ?? NullLogger<AuditLogControl>.Instance;
     }
+
+    // AppendSafeAsync calls this from its catch so a failed audit write gets logged instead of
+    // just disappearing.
+    internal void NoteAppendFailure(Exception ex) =>
+        logger.LogError(ex, "Audit append failed; a security event may be unrecorded.");
 
     public async Task<AuditLog> AppendAsync(AuditEventRequest request, CancellationToken cancellationToken)
     {

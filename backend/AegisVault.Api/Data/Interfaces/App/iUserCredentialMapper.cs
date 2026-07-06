@@ -10,4 +10,5 @@ public interface iUserCredentialMapper
     Task SetTotpEnabledAsync(Guid userId, bool enabled);
     Task UpdateFailedLoginCountAsync(Guid userId, int count);
     Task UpdateLockedUntilAsync(Guid userId, DateTimeOffset? lockedUntil);
+    Task UpdateTotpLastStepAsync(Guid userId, long step);
 }

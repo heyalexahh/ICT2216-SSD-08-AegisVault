@@ -4,7 +4,8 @@ using AegisVault.Api.Domain.Entities.App;
 namespace AegisVault.Api.Domain.Controls;
 
 // FR-6.1/FR-6.2 admin-only account management. admins can only touch USER accounts,
-// never other admins or the auditor. audit logging not wired up yet
+// never other admins or the auditor. AdminController audits each action to the
+// tamper-evident log on success.
 public class AdminUserManagementControl
 {
     private readonly iUserAccountMapper _userAccountMapper;

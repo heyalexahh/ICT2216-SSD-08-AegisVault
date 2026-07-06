@@ -31,9 +31,11 @@ internal static class AuditEventSafeAppender
                 new AuditMetadataContext(null, null, null, metadata)),
                 cancellationToken);
         }
-        catch
+        catch (Exception ex)
         {
-            // business op already succeeded, don't fail it because audit logging broke
+            // the business op already went through, so don't blow it up because the audit write
+            // failed - but do log it; a silently broken audit trail is the whole thing we're avoiding
+            auditLogControl.NoteAppendFailure(ex);
         }
     }
 

@@ -110,21 +110,26 @@ public class UserRiskThresholdsControl
         return await GetUserThresholdsAsync(userId, cancellationToken);
     }
 
+    // Only seed the placeholder dev accounts when running locally — prod should never
+    // have these well-known UUIDs lying around in the user table.
+    private static bool IsDevelopment =>
+        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase);
+
     private async Task EnsureUserExistsAsync(Guid userId, CancellationToken cancellationToken)
     {
-        if (userId == DevUserId)
+        if (IsDevelopment && userId == DevUserId)
         {
             await userRiskThresholdWriteMapper.EnsureUserAccountAsync(userId, "dev-user-11111111@aegis.local", "Standard User", UserRole.USER, cancellationToken);
             return;
         }
 
-        if (userId == DevAdminUserId)
+        if (IsDevelopment && userId == DevAdminUserId)
         {
             await userRiskThresholdWriteMapper.EnsureUserAccountAsync(userId, "dev-admin-22222222@aegis.local", "Admin", UserRole.ADMINISTRATOR, cancellationToken);
             return;
         }
 
-        if (userId == DevAuditorUserId)
+        if (IsDevelopment && userId == DevAuditorUserId)
         {
             await userRiskThresholdWriteMapper.EnsureUserAccountAsync(userId, "dev-auditor-33333333@aegis.local", "Auditor", UserRole.AUDITOR, cancellationToken);
             return;

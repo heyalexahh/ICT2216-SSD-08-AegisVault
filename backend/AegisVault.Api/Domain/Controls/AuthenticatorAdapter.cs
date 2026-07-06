@@ -31,7 +31,13 @@ public class AuthenticatorAdapter : iReauthentication
         return reauthenticationControl.InitiateChallengeAsync(userId, purpose, transactionId);
     }
 
-    public async Task<bool> VerifyAndConsumeChallengeAsync(Guid challengeId, string password, string authenticatorCode)
+    public async Task<bool> VerifyAndConsumeChallengeAsync(
+        Guid challengeId,
+        string password,
+        string authenticatorCode,
+        Guid? expectedUserId = null,
+        Guid? expectedTransactionId = null,
+        ReauthPurpose? expectedPurpose = null)
     {
         var challenge = await challengeMapper.FindChallengeByIdAsync(challengeId);
         if (challenge is null)
@@ -47,6 +53,16 @@ public class AuthenticatorAdapter : iReauthentication
 
         if (challenge.Status != ChallengeStatus.PENDING)
         {
+            return false;
+        }
+
+        // the challenge has to be the exact one minted for this user/transaction/purpose (SFR-4.5),
+        // otherwise a challenge for one action could be replayed to approve another
+        if ((expectedUserId is { } uid && challenge.UserId != uid)
+            || (expectedTransactionId is { } tid && challenge.TransactionId != tid)
+            || (expectedPurpose is { } purpose && challenge.Purpose != purpose))
+        {
+            await challengeMapper.UpdateChallengeStatusAsync(challengeId, ChallengeStatus.FAILED);
             return false;
         }
 

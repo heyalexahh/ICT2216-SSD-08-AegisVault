@@ -1,11 +1,14 @@
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.Hosting;
 
 namespace AegisVault.Api.Domain.Services;
 
-// AES-256-GCM at rest (FSR-1.3, NFSR-5.2). Envelope layout: version(1) | nonce(12) | tag(16) | ciphertext,
-// base64-encoded. The 32-byte key comes from Crypto:MasterKeyBase64; with no key set (local dev) we
-// derive one from Jwt:SigningKey so nothing has to be configured to run.
+// AES-256-GCM at rest for TOTP secrets etc. (FSR-1.3, NFSR-5.2).
+// Envelope: version(1) | nonce(12) | tag(16) | ciphertext, base64-encoded.
+// The key comes from Crypto:MasterKeyBase64 and is required in prod. In Development we fall back to
+// a fixed local key so a dev box works with no config. We deliberately don't derive it from
+// Jwt:SigningKey - keeping the two secrets separate means leaking one doesn't hand over the other.
 public sealed class AesGcmSecretProtector : iSecretProtector
 {
     private const byte Version = 1;
@@ -15,7 +18,7 @@ public sealed class AesGcmSecretProtector : iSecretProtector
 
     private readonly byte[] _key;
 
-    public AesGcmSecretProtector(IConfiguration configuration)
+    public AesGcmSecretProtector(IConfiguration configuration, IHostEnvironment? environment = null)
     {
         var configured = configuration["Crypto:MasterKeyBase64"];
         if (!string.IsNullOrWhiteSpace(configured))
@@ -25,13 +28,15 @@ public sealed class AesGcmSecretProtector : iSecretProtector
             {
                 throw new InvalidOperationException("Crypto:MasterKeyBase64 must decode to 32 bytes.");
             }
+            return;
         }
-        else
+        // no environment passed (unit tests) counts as dev, so the fallback key is allowed
+        var isDevelopment = environment is null || environment.IsDevelopment();
+        if (!isDevelopment)
         {
-            var jwtKey = configuration["Jwt:SigningKey"]
-                ?? throw new InvalidOperationException("Crypto:MasterKeyBase64 or Jwt:SigningKey must be set.");
-            _key = SHA256.HashData(Encoding.UTF8.GetBytes("AegisVault.SecretProtector.v1:" + jwtKey));
+            throw new InvalidOperationException("Crypto:MasterKeyBase64 must be configured outside Development.");
         }
+        _key = SHA256.HashData(Encoding.UTF8.GetBytes("AegisVault.SecretProtector.dev-only.v1"));
     }
 
     public string Protect(string plaintext)

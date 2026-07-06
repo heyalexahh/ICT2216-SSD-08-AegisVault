@@ -1,13 +1,8 @@
-import { auditEvents, backupCodes, notifications, recipients, transactions, wallets } from "../mocks/appFixtures";
+import { auditEvents, notifications, recipients, transactions, wallets } from "../mocks/appFixtures";
 import { apiFileRequest, apiRequest } from "./apiClient";
 import { NotificationCategory, RiskLevel, SeverityLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
 
-function assertMockMode() {
-  // mocks stay on in every build until the real endpoints exist, re-add the VITE_USE_MOCK_API gate then
-}
-
 function delay<T>(value: T, ms = 70): Promise<T> {
-  assertMockMode();
   return new Promise((resolve) => window.setTimeout(() => resolve(structuredClone(value)), ms));
 }
 
@@ -798,6 +793,3 @@ export const auditService = {
   },
 };
 
-export const authSkeletonService = {
-  getBackupCodes: () => delay(backupCodes),
-};

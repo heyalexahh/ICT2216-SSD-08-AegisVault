@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -10,7 +9,7 @@ namespace AegisVault.Api.Controllers;
 [ApiController]
 [Route("api/notifications")]
 [Authorize]
-public class NotificationController : ControllerBase
+public class NotificationController : BaseApiController
 {
     private readonly iNotification notificationControl;
 
@@ -25,7 +24,7 @@ public class NotificationController : ControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
 
         var notifications = await notificationControl.GetCurrentUserNotificationsAsync(userId.Value, page, pageSize, cancellationToken);
@@ -35,7 +34,7 @@ public class NotificationController : ControllerBase
     [HttpGet("unread-count")]
     public async Task<ActionResult> GetUnreadCount(CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
 
         var count = await notificationControl.GetUnreadCountAsync(userId.Value, cancellationToken);
@@ -45,18 +44,12 @@ public class NotificationController : ControllerBase
     [HttpPost("{notificationId:guid}/read")]
     public async Task<ActionResult> MarkAsRead(Guid notificationId, CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
 
         var updated = await notificationControl.MarkNotificationAsReadAsync(userId.Value, notificationId, cancellationToken);
         if (!updated) return NotFound(new { error = "Notification not found." });
         return Ok(new { message = "Notification marked as read." });
-    }
-
-    private Guid? GetUserId()
-    {
-        var value = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return Guid.TryParse(value, out var id) ? id : null;
     }
 
     private static NotificationResponse ToResponse(Notification notification) =>

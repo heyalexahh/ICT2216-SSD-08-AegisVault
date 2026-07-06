@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Extensions.Hosting;
 using NSec.Cryptography;
 
 namespace AegisVault.Api.Domain.Services;
@@ -6,6 +7,8 @@ namespace AegisVault.Api.Domain.Services;
 public sealed class AuditSigningService : iAuditSigningService
 {
     private static readonly SignatureAlgorithm Algorithm = SignatureAlgorithm.Ed25519;
+    // dev-only seed so you can sign the audit chain locally without any config. it's sitting right
+    // here in source, so it must never sign a real log - the constructor refuses it outside Development.
     private static readonly byte[] DevelopmentPrivateKey =
     [
         0x43, 0x6f, 0x64, 0x65, 0x78, 0x2d, 0x41, 0x65,
@@ -17,18 +20,28 @@ public sealed class AuditSigningService : iAuditSigningService
     private readonly Key signingKey;
     private readonly PublicKey verificationKey;
 
-    public AuditSigningService(IConfiguration configuration, iSecretProtector? secretProtector = null)
+    public AuditSigningService(IConfiguration configuration, IHostEnvironment? environment = null, iSecretProtector? secretProtector = null)
     {
         SigningKeyId = configuration["AuditSigning:SigningKeyId"] ?? "DEV-AUDIT-SEED-KEY-2026-001";
-        // FSR-1.3 / NFSR-5.2: the Ed25519 private key is stored AES-256-GCM-encrypted
-        // (AuditSigning:PrivateKeyEncrypted). Plaintext base64 and the dev key remain as fallbacks.
+        // the Ed25519 private key is stored AES-256-GCM-encrypted (AuditSigning:PrivateKeyEncrypted),
+        // or plain base64 as an alternate (FSR-1.3, NFSR-5.2)
         byte[]? privateKeyBytes = null;
         var encrypted = configuration["AuditSigning:PrivateKeyEncrypted"];
         if (!string.IsNullOrWhiteSpace(encrypted) && secretProtector is not null)
         {
             privateKeyBytes = TryDecodeBase64(secretProtector.Unprotect(encrypted));
         }
-        privateKeyBytes ??= TryDecodeBase64(configuration["AuditSigning:PrivateKeyBase64"]) ?? DevelopmentPrivateKey;
+        privateKeyBytes ??= TryDecodeBase64(configuration["AuditSigning:PrivateKeyBase64"]);
+        if (privateKeyBytes is null)
+        {
+            // no environment passed (unit tests) counts as dev
+            var isDevelopment = environment is null || environment.IsDevelopment();
+            if (!isDevelopment)
+            {
+                throw new InvalidOperationException("AuditSigning private key must be configured outside Development.");
+            }
+            privateKeyBytes = DevelopmentPrivateKey;
+        }
         signingKey = Key.Import(
             Algorithm,
             privateKeyBytes,

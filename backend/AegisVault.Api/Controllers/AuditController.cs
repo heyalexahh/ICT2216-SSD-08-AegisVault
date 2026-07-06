@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using AegisVault.Api.Data.Interfaces.Audit;
@@ -14,7 +13,7 @@ namespace AegisVault.Api.Controllers;
 [ApiController]
 [Route("api/audit")]
 [Authorize(Roles = "AUDITOR")]
-public class AuditController : ControllerBase
+public class AuditController : BaseApiController
 {
     private readonly AuditDbContext db;
     private readonly iAuditLogMapper auditLogMapper;
@@ -345,11 +344,8 @@ public class AuditController : ControllerBase
             : null;
     }
 
-    private Guid GetActorId()
-    {
-        var value = User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value;
-        return Guid.TryParse(value, out var id) ? id : Guid.Empty;
-    }
+    // the authenticated actor's user id (BaseApiController does the claim lookup)
+    private Guid GetActorId() => GetAuthenticatedUserId() ?? Guid.Empty;
 
     private string? SourceIp() => HttpContext.Connection.RemoteIpAddress?.ToString();
     private string? UserAgent() => Request.Headers.UserAgent.ToString();
