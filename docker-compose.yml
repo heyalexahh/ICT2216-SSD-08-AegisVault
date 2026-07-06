@@ -33,6 +33,7 @@ services:
       ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_writer;Password=${AUDIT_WRITER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditwriterpassword}}"
       ConnectionStrings__AuditReaderDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_reader;Password=${AUDIT_READER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditreaderpassword}}"
       ETHERSCAN_API_KEY: ${ETHERSCAN_API_KEY:-}
+      App__BaseUrl: "${APP_BASE_URL:-http://localhost:8080}"
       Email__Host: "${SMTP_HOST:-}"
       Email__Port: "${SMTP_PORT:-587}"
       Email__Username: "${SMTP_USERNAME:-}"

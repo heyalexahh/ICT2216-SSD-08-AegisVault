@@ -136,7 +136,15 @@ namespace AegisVault.Api.Controllers
         {
             if (IsValidEmail(request.Email))
             {
-                await _recoveryControl.InitiatePasswordResetAsync(request.Email);
+                var allowed = await _recoveryControl.InitiatePasswordResetAsync(request.Email);
+                if (!allowed)
+                {
+                    // NFSR-6.1 rate limit hit. Safe to be explicit: the limit is counted per
+                    // requested email regardless of account existence, so a 429 reveals nothing
+                    // about whether the account is real.
+                    return StatusCode(StatusCodes.Status429TooManyRequests,
+                        new { Error = "Too many recovery requests for this email. Try again later." });
+                }
             }
             // Always the same response — do not leak account existence or format validity.
             return Ok(new { Message = "If your account exists, a recovery code has been sent to your email." });
@@ -191,14 +199,21 @@ namespace AegisVault.Api.Controllers
             }
             // SFR-1.13: accept either a valid email one-time code OR a valid unused backup code.
             // Try the email-OTP path first (numeric, cheap SHA-256 lookup); fall back to the
-            // backup-code path (10 alphanumeric, bcrypt enumeration).
-            var success = await _recoveryControl.ResetPasswordAsync(request.Email, request.Code, request.NewPassword)
-                || await _recoveryControl.ResetPasswordWithBackupCodeAsync(request.Email, request.Code.Trim().ToUpperInvariant(), request.NewPassword);
-            if (!success)
+            // backup-code path (10 alphanumeric, bcrypt enumeration) only when the code itself
+            // didn't match — a PasswordReused outcome means the factor was already proven, so
+            // there's nothing to gain from the second lookup.
+            var outcome = await _recoveryControl.ResetPasswordAsync(request.Email, request.Code, request.NewPassword);
+            if (outcome == PasswordResetOutcome.InvalidCode)
             {
-                return BadRequest(new { Error = "Invalid or expired recovery code." });
+                outcome = await _recoveryControl.ResetPasswordWithBackupCodeAsync(request.Email, request.Code.Trim().ToUpperInvariant(), request.NewPassword);
             }
-            return Ok(new { Message = "Password has been reset successfully." });
+            return outcome switch
+            {
+                PasswordResetOutcome.Success => Ok(new { Message = "Password has been reset successfully." }),
+                // Safe to be specific here: this branch is only reachable with a proven recovery factor.
+                PasswordResetOutcome.PasswordReused => BadRequest(new { Error = "Your new password must be different from your current password." }),
+                _ => BadRequest(new { Error = "Invalid or expired recovery code." }),
+            };
         }
 
 

@@ -39,6 +39,7 @@ services:
       Jwt__Audience: "AegisVault"
       Jwt__SigningKey: "${JWT_SIGNING_KEY}"
       Cors__AllowedOrigins: "${CORS_ALLOWED_ORIGINS}"
+      App__BaseUrl: "${APP_BASE_URL}"
       Email__Host: "${SMTP_HOST}"
       Email__Port: "${SMTP_PORT:-587}"
       Email__Username: "${SMTP_USERNAME}"

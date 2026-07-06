@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate, Navigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams, Navigate } from "react-router-dom";
 import { Check, Download, Eye, EyeOff, ShieldAlert } from "lucide-react";
 import { OtpInput } from "../../../components/auth/OtpInput";
 import { RegistrationProgress } from "../../../components/auth/RegistrationProgress";
@@ -176,8 +176,11 @@ export function RecoveryRequestPage() {
     try {
       await authService.requestPasswordReset(email);
       navigate("/recover/verify", { state: { email } });
-    } catch {
-      setError("Unable to submit the request. Try again in a moment.");
+    } catch (err) {
+      // Surface the backend message — notably the 429 "too many recovery requests" from the
+      // NFSR-6.1 per-email rate limit.
+      const message = err instanceof ApiError ? err.message : "Unable to submit the request. Try again in a moment.";
+      setError(message);
     } finally {
       setSubmitting(false);
     }
@@ -202,7 +205,12 @@ export function RecoveryRequestPage() {
 export function RecoveryVerifyPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const email = (location.state as { email?: string } | null)?.email ?? "";
+  const [searchParams] = useSearchParams();
+  // Email arrives via router state (in-app flow) or ?email= (deep link from the reset email,
+  // including admin-forced resets). The code is never in the URL — the user types it.
+  const email = (location.state as { email?: string } | null)?.email
+    ?? searchParams.get("email")
+    ?? "";
   const [code, setCode] = useState(["", "", "", "", "", ""]);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setSubmitting] = useState(false);
@@ -246,7 +254,7 @@ export function RecoveryVerifyPage() {
   return (
     <AuthLayout title="Account Recovery" backTo="/recover">
       <h1>Verify email OTP</h1>
-      <p className="muted">Enter the six-digit recovery code sent to {email}. Codes expire in 15 minutes.</p>
+      <p className="muted">Enter the six-digit recovery code sent to {email}. Codes expire in 5 minutes.</p>
       <form className="stack-form" onSubmit={handleSubmit} noValidate>
         <label className="field">Email recovery code
           <OtpInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={isSubmitting} />
@@ -387,8 +395,11 @@ export function ResetPasswordPage() {
     try {
       await authService.resetPassword(email, code, password);
       navigate("/recover/complete", { replace: true });
-    } catch {
-      setServerError("Unable to reset your password. The code may have expired — request a new one.");
+    } catch (err) {
+      // Surface the backend's message when it sent one — e.g. "new password must be different
+      // from your current password" — instead of always blaming the code.
+      const message = err instanceof ApiError ? err.message : "Unable to reset your password. The code may have expired — request a new one.";
+      setServerError(message);
     } finally {
       setSubmitting(false);
     }

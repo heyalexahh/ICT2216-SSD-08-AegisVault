@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -9,12 +10,33 @@ using BCrypt.Net;
 
 namespace AegisVault.Api.Services.App
 {
+    // Outcome of a password-reset attempt. InvalidCode covers every unverifiable case
+    // (unknown email, wrong/expired/consumed code) so the API response stays generic;
+    // PasswordReused is only ever returned AFTER the recovery factor was proven valid.
+    public enum PasswordResetOutcome
+    {
+        Success,
+        InvalidCode,
+        PasswordReused,
+    }
+
     public class AccountRecoveryControl
     {
+        // NFSR-6.2: email one-time codes expire within 10 minutes of issuance. We use 5.
+        // Single-use is enforced separately via ConsumedAt.
+        private static readonly TimeSpan RecoveryCodeLifetime = TimeSpan.FromMinutes(5);
+
+        // NFSR-6.1: account recovery endpoints accept no more than 3 requests per hour per
+        // email address. Admin-forced resets bypass this (already gated by the ADMINISTRATOR
+        // role) and don't consume the user's quota.
+        private const int MaxSelfServiceResetsPerWindow = 3;
+        private static readonly TimeSpan ResetRateLimitWindow = TimeSpan.FromHours(1);
+
         private readonly IAccountRecoveryMapper _recoveryMapper;
         private readonly IUserAccountMapper _userAccountMapper;
         private readonly IUserCredentialMapper _credentialMapper;
         private readonly ISessionMapper _sessionMapper;
+        private readonly IRateLimitCountersMapper _rateLimitMapper;
         private readonly INotificationEmailClient _emailClient;
 
         public AccountRecoveryControl(
@@ -22,20 +44,44 @@ namespace AegisVault.Api.Services.App
             IUserAccountMapper userAccountMapper,
             IUserCredentialMapper credentialMapper,
             ISessionMapper sessionMapper,
+            IRateLimitCountersMapper rateLimitMapper,
             INotificationEmailClient emailClient)
         {
             _recoveryMapper = recoveryMapper;
             _userAccountMapper = userAccountMapper;
             _credentialMapper = credentialMapper;
             _sessionMapper = sessionMapper;
+            _rateLimitMapper = rateLimitMapper;
             _emailClient = emailClient;
         }
 
         // 1. Initiate a password reset. Does not reveal whether the account exists.
-        public async Task InitiatePasswordResetAsync(string email)
+        // Returns false only when the per-email rate limit is exhausted (self-service path);
+        // every other case — including "account doesn't exist" — returns true so the caller's
+        // response stays indistinguishable.
+        //
+        // isAdminInitiated skips BOTH the limit check and the counter increment: admin-forced
+        // resets are role-gated separately and must not consume the user's own hourly quota.
+        public async Task<bool> InitiatePasswordResetAsync(string email, bool isAdminInitiated = false)
         {
+            if (!isAdminInitiated)
+            {
+                // The counter is keyed on the *requested* email string (normalised), whether or
+                // not an account exists behind it. Counting only real accounts would make the
+                // 4th request's rejection an account-existence oracle.
+                var scopeKey = email.Trim().ToLowerInvariant();
+                var counter = await GetOrCreateResetCounterAsync(scopeKey);
+                if (counter.AttemptCount >= MaxSelfServiceResetsPerWindow)
+                {
+                    return false;
+                }
+                counter.AttemptCount++;
+                counter.LastAttemptAt = DateTimeOffset.UtcNow;
+                await _rateLimitMapper.InsertOrUpdateAsync(counter);
+            }
+
             var user = await _userAccountMapper.FindByUsernameAsync(email);
-            if (user == null) return;
+            if (user == null) return true;
 
             string rawCode = GenerateNumericCode(6);
             string codeHash = HashToken(rawCode);
@@ -47,13 +93,40 @@ namespace AegisVault.Api.Services.App
                 CodeType = RecoveryCodeType.EMAIL_OTP,
                 CodeHash = codeHash,
                 CreatedAt = DateTimeOffset.UtcNow,
-                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15),
+                ExpiresAt = DateTimeOffset.UtcNow.Add(RecoveryCodeLifetime),
                 ConsumedAt = null
             };
 
             await _recoveryMapper.InsertRecoveryCodeAsync(recoveryCode);
 
             await _emailClient.SendPasswordResetCodeAsync(email, rawCode);
+            return true;
+        }
+
+        private async Task<RateLimitCounter> GetOrCreateResetCounterAsync(string scopeKey)
+        {
+            var existing = await _rateLimitMapper.FindCountersAsync(scopeKey, ActionType.ACCOUNT_RECOVERY.ToString());
+            if (existing != null)
+            {
+                if (DateTimeOffset.UtcNow > existing.ExpiresAt)
+                {
+                    existing.AttemptCount = 0;
+                    existing.WindowStartAt = DateTimeOffset.UtcNow;
+                    existing.ExpiresAt = DateTimeOffset.UtcNow.Add(ResetRateLimitWindow);
+                }
+                return existing;
+            }
+
+            return new RateLimitCounter
+            {
+                RateLimitCounterId = Guid.NewGuid(),
+                ScopeKey = scopeKey,
+                ScopeType = ScopeType.EMAIL,
+                ActionType = ActionType.ACCOUNT_RECOVERY,
+                AttemptCount = 0,
+                WindowStartAt = DateTimeOffset.UtcNow,
+                ExpiresAt = DateTimeOffset.UtcNow.Add(ResetRateLimitWindow)
+            };
         }
 
         // 2. Verify a reset code belongs to the given email and is still valid. Does not consume.
@@ -73,17 +146,27 @@ namespace AegisVault.Api.Services.App
         }
 
         // 3. Reset the password directly without the old password.
-        public async Task<bool> ResetPasswordAsync(string email, string code, string newPassword)
+        public async Task<PasswordResetOutcome> ResetPasswordAsync(string email, string code, string newPassword)
         {
             var user = await _userAccountMapper.FindByUsernameAsync(email);
-            if (user == null) return false;
+            if (user == null) return PasswordResetOutcome.InvalidCode;
 
             string codeHash = HashToken(code);
             var record = await _recoveryMapper.FindRecoveryCodeAsync(codeHash);
 
-            if (record == null || record.UserId != user.UserId) return false;
-            if (record.ExpiresAt < DateTimeOffset.UtcNow) return false;
-            if (record.ConsumedAt != null) return false;
+            if (record == null || record.UserId != user.UserId) return PasswordResetOutcome.InvalidCode;
+            if (record.ExpiresAt < DateTimeOffset.UtcNow) return PasswordResetOutcome.InvalidCode;
+            if (record.ConsumedAt != null) return PasswordResetOutcome.InvalidCode;
+
+            // Reject reusing the current password. This check deliberately sits AFTER the code
+            // validation — running it earlier would turn this endpoint into a password oracle
+            // (probe "is X the current password?" without holding a valid code). The code is
+            // intentionally NOT consumed on this rejection so the user can retry with a
+            // different password using the same emailed code.
+            if (await IsCurrentPasswordAsync(user.UserId, newPassword))
+            {
+                return PasswordResetOutcome.PasswordReused;
+            }
 
             string newPasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
             await _credentialMapper.UpdatePasswordHashAsync(user.UserId, newPasswordHash);
@@ -91,7 +174,7 @@ namespace AegisVault.Api.Services.App
             // SFR-1.12: invalidate every active session for this user so an attacker who was
             // already inside gets kicked out immediately alongside the credential reset.
             await _sessionMapper.RevokeAllForUserAsync(user.UserId);
-            return true;
+            return PasswordResetOutcome.Success;
         }
 
         // 4. Generate a fresh set of backup codes for the user. Any un-consumed codes from a
@@ -152,17 +235,38 @@ namespace AegisVault.Api.Services.App
         }
 
         // 6. Recovery flow variant of #3 — same reset semantics, but the second factor is a
-        // backup code rather than an emailed OTP. Consumes the backup code on success.
-        public async Task<bool> ResetPasswordWithBackupCodeAsync(string email, string backupCode, string newPassword)
+        // backup code rather than an emailed OTP. The code is matched WITHOUT consuming first,
+        // so a password-reuse rejection doesn't burn a single-use backup code; consumption
+        // happens only once the new password is accepted.
+        public async Task<PasswordResetOutcome> ResetPasswordWithBackupCodeAsync(string email, string backupCode, string newPassword)
         {
             var user = await _userAccountMapper.FindByUsernameAsync(email);
-            if (user is null) return false;
-            if (!await VerifyAndConsumeBackupCodeAsync(user.UserId, backupCode)) return false;
+            if (user is null) return PasswordResetOutcome.InvalidCode;
+            if (string.IsNullOrWhiteSpace(backupCode)) return PasswordResetOutcome.InvalidCode;
+
+            var active = await _recoveryMapper.FindActiveBackupCodesAsync(user.UserId);
+            var matched = active.FirstOrDefault(c => BCrypt.Net.BCrypt.Verify(backupCode, c.CodeHash));
+            if (matched is null) return PasswordResetOutcome.InvalidCode;
+
+            if (await IsCurrentPasswordAsync(user.UserId, newPassword))
+            {
+                return PasswordResetOutcome.PasswordReused;
+            }
 
             string newPasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
             await _credentialMapper.UpdatePasswordHashAsync(user.UserId, newPasswordHash);
+            await _recoveryMapper.UpdateRecoveryCodeStatusAsync(matched.RecoveryCodeId, true);
             await _sessionMapper.RevokeAllForUserAsync(user.UserId);
-            return true;
+            return PasswordResetOutcome.Success;
+        }
+
+        // True when the candidate password matches the user's current password hash.
+        private async Task<bool> IsCurrentPasswordAsync(Guid userId, string candidatePassword)
+        {
+            var credentials = await _credentialMapper.FindCredentialByUserIdAsync(userId);
+            return credentials is not null
+                && !string.IsNullOrEmpty(credentials.PasswordHash)
+                && BCrypt.Net.BCrypt.Verify(candidatePassword, credentials.PasswordHash);
         }
 
         // Backup code format: 10 alphanumeric characters, uppercase, no ambiguous chars (0/O/I/1).

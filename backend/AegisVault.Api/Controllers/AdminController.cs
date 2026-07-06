@@ -66,7 +66,9 @@ public class AdminController : ControllerBase
         try
         {
             var target = await _adminControl.GetManageableUserAsync(userId);
-            await _recoveryControl.InitiatePasswordResetAsync(target.Email);
+            // Admin-initiated: bypasses the NFSR-6.1 per-email rate limit and does not consume
+            // the user's own self-service quota.
+            await _recoveryControl.InitiatePasswordResetAsync(target.Email, isAdminInitiated: true);
             return Ok(new { message = "Password reset initiated." });
         }
         catch (KeyNotFoundException)

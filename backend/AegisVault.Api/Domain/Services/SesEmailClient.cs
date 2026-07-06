@@ -43,6 +43,14 @@ public sealed class SesEmailClient : INotificationEmailClient
         var password = _configuration["Email:Password"] ?? "";
         var fromName = _configuration["Email:FromName"] ?? "AegisVault";
 
+        // Deep link into the SPA's verify page with the email pre-filled — the code itself is
+        // deliberately NOT in the link (the user types it), so a leaked/forwarded email URL
+        // alone can't advance the reset flow.
+        var appBaseUrl = (_configuration["App:BaseUrl"] ?? "").TrimEnd('/');
+        var linkParagraph = string.IsNullOrWhiteSpace(appBaseUrl)
+            ? ""
+            : $"To reset your password, open this link and enter the code:\n{appBaseUrl}/recover/verify?email={Uri.EscapeDataString(toEmail)}\n\n";
+
         var msg = new MimeMessage();
         msg.From.Add(new MailboxAddress(fromName, fromAddress));
         msg.To.Add(MailboxAddress.Parse(toEmail));
@@ -52,7 +60,8 @@ public sealed class SesEmailClient : INotificationEmailClient
             Text =
                 "Someone requested a password reset for your AegisVault account.\n\n" +
                 $"Your recovery code is: {code}\n\n" +
-                "This code expires in 15 minutes and can only be used once. " +
+                linkParagraph +
+                "This code expires in 5 minutes and can only be used once. " +
                 "If you didn't request this reset, you can safely ignore this email."
         };
 
