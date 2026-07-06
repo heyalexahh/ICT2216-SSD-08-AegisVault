@@ -1,6 +1,9 @@
 using AegisVault.Api.Data.Interfaces.App;
-using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Domain.Interfaces;
+using AuditEventType = AegisVault.Api.Domain.Entities.Audit.AuditEventType;
+using AuditSeverity = AegisVault.Api.Domain.Entities.Audit.AuditSeverity;
+using AuditTargetType = AegisVault.Api.Domain.Entities.Audit.AuditTargetType;
 
 namespace AegisVault.Api.Domain.Controls;
 
@@ -23,7 +26,7 @@ public class SystemRiskParametersControl
         new(RepeatedActivityWindowHours, "Repeated activity time window", "24", "1", "720", RiskParameterDataType.INTEGER),
     ];
 
-    // SFR-6.3 - hard platform limits an admin can never exceed when setting a parameter's bounds.
+    // SFR-6.3: hard platform limits an admin can never exceed
     private static readonly IReadOnlyDictionary<string, (decimal Min, decimal Max)> PlatformBounds =
         new Dictionary<string, (decimal, decimal)>(StringComparer.OrdinalIgnoreCase)
         {
@@ -38,6 +41,7 @@ public class SystemRiskParametersControl
     private readonly iSystemRiskParametersWriteMapper systemRiskParametersWriteMapper;
     private readonly iUserRiskThresholdReadMapper userRiskThresholdReadMapper;
     private readonly iUserRiskThresholdWriteMapper userRiskThresholdWriteMapper;
+
     private readonly AuditLogControl? auditLogControl;
 
     public SystemRiskParametersControl(
@@ -95,10 +99,12 @@ public class SystemRiskParametersControl
 
             ValidateSystemParameterUpdate(parameter, update);
             await systemRiskParametersWriteMapper.UpdateAsync(parameter, update.DefaultValue, update.MinValue, update.MaxValue, adminUserId, now, cancellationToken);
+
+            // FR-7.1: system-wide parameter changes get audited
             await auditLogControl.AppendSafeAsync(
                 AuditEventType.RISK_PARAMETER_UPDATED,
-                AuditSeverity.HIGH,
-                "System risk parameter updated.",
+                AuditSeverity.MEDIUM,
+                $"System risk parameter {parameter.ParameterCode} updated.",
                 adminUserId,
                 "ADMINISTRATOR",
                 AuditTargetType.RISK_PARAMETER,
@@ -121,9 +127,13 @@ public class SystemRiskParametersControl
         return string.Equals(parameterCode, CriticalRiskThreshold, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Same guard as UserRiskThresholdsControl — don't auto-create the dev admin row in prod.
+    private static bool IsDevelopment =>
+        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase);
+
     private async Task EnsureAdminExistsAsync(Guid adminUserId, CancellationToken cancellationToken)
     {
-        if (adminUserId == DevAdminUserId)
+        if (IsDevelopment && adminUserId == DevAdminUserId)
         {
             await userRiskThresholdWriteMapper.EnsureUserAccountAsync(adminUserId, "dev-admin-22222222@aegis.local", "Admin", UserRole.ADMINISTRATOR, cancellationToken);
             return;

@@ -65,7 +65,25 @@ public enum AuditEventType
     [PgName("AUDIT_VERIFICATION_COMPLETED")]
     AUDIT_VERIFICATION_COMPLETED,
     [PgName("AUDIT_ANCHOR_CREATED")]
+<<<<<<< HEAD
+    AUDIT_ANCHOR_CREATED,
+    [PgName("ADMIN_ACCOUNT_DISABLED")]
+    ADMIN_ACCOUNT_DISABLED,
+    [PgName("ADMIN_ACCOUNT_ENABLED")]
+    ADMIN_ACCOUNT_ENABLED,
+    [PgName("ADMIN_ACCOUNT_UNLOCKED")]
+    ADMIN_ACCOUNT_UNLOCKED,
+    [PgName("ADMIN_PASSWORD_RESET_FORCED")]
+    ADMIN_PASSWORD_RESET_FORCED,
+    // catch-all so any future admin mutation is audited even before it gets a specific type
+    [PgName("ADMIN_ACTION")]
+    ADMIN_ACTION,
+    // someone who's signed in hit a route their role isn't allowed to reach
+    [PgName("ACCESS_DENIED")]
+    ACCESS_DENIED
+=======
     AUDIT_ANCHOR_CREATED
+>>>>>>> origin/dev
 }
 
 public enum AuditSeverity

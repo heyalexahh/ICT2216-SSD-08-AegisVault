@@ -1,46 +1,55 @@
 using System;
+using System.ComponentModel.DataAnnotations;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Controls;
-using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Domain.Interfaces;
 using AegisVault.Api.Services.App;
+using BCrypt.Net;
 using BCrypt.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using AuditEventType = AegisVault.Api.Domain.Entities.Audit.AuditEventType;
+using AuditSeverity = AegisVault.Api.Domain.Entities.Audit.AuditSeverity;
+using AuditTargetType = AegisVault.Api.Domain.Entities.Audit.AuditTargetType;
 
 namespace AegisVault.Api.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
-    public class WebPortalController : ControllerBase
+    public class WebPortalController : BaseApiController
     {
         private const string SessionCookieName = "aegis_session";
+        private const string PendingCookieName = "aegis_pending";
         private const string PendingCookieName = "aegis_pending";
 
         private readonly AuthenticationControl _authControl;
         private readonly UserSessionControl _sessionControl;
         private readonly UserAccountControl _accountControl;
         private readonly AccountRecoveryControl _recoveryControl;
-        private readonly IUserCredentialMapper _credentialMapper;
-        private readonly AuditLogControl _auditLogControl;
+        private readonly iUserCredentialMapper _credentialMapper;
+        private readonly AuditLogControl? _auditLogControl;
+        private readonly iNotificationSender _notification;
 
         public WebPortalController(
             AuthenticationControl authControl,
             UserSessionControl sessionControl,
             UserAccountControl accountControl,
             AccountRecoveryControl recoveryControl,
-            IUserCredentialMapper credentialMapper,
-            AuditLogControl auditLogControl)
+            iUserCredentialMapper credentialMapper,
+            iNotificationSender notification,
+            AuditLogControl? auditLogControl = null)
         {
             _authControl = authControl;
             _sessionControl = sessionControl;
             _accountControl = accountControl;
             _recoveryControl = recoveryControl;
             _credentialMapper = credentialMapper;
+            _notification = notification;
             _auditLogControl = auditLogControl;
         }
 
@@ -63,6 +72,18 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = PasswordRequirementsMessage });
             }
+            if (!IsValidEmail(request.Email))
+            {
+                return BadRequest(new { Error = "Enter a valid email address." });
+            }
+            if (string.IsNullOrWhiteSpace(request.DisplayName))
+            {
+                return BadRequest(new { Error = "Enter your display name." });
+            }
+            if (!IsValidPassword(request.Password))
+            {
+                return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
             try
             {
                 var user = await _accountControl.CreateUserAccountAsync(request.Email, request.DisplayName, request.Password);
@@ -70,22 +91,9 @@ namespace AegisVault.Api.Controllers
             }
             catch (InvalidOperationException)
             {
-                // Distinguish between "email is already fully registered" and "email started
-                // registering but never completed TOTP setup" — the second case is a common UX
-                // dead-end where users don't realise they can just sign in to finish setup.
-                var existing = await _accountControl.GetUserProfileAsync(request.Email);
-                if (existing is not null)
-                {
-                    var credentials = await _credentialMapper.FindCredentialByUserIdAsync(existing.UserId);
-                    if (credentials is not null && !credentials.TotpEnabled)
-                    {
-                        return BadRequest(new
-                        {
-                            Error = "An account with this email exists but two-factor setup wasn't completed. Sign in with your password to finish setting up two-factor authentication.",
-                        });
-                    }
-                }
-                return BadRequest(new { Error = "An account with this email already exists." });
+                // Don't leak whether the email is already taken — keeps enumeration off the table.
+                // People who forgot they registered can hit login or the recovery page instead.
+                return BadRequest(new { Error = "Registration could not be completed. If you already have an account, try signing in or use account recovery." });
             }
         }
 
@@ -94,8 +102,7 @@ namespace AegisVault.Api.Controllers
         {
             if (!IsValidEmail(request.Email))
             {
-                // Same generic wording as a wrong-credentials response so an invalid-format
-                // probe doesn't reveal that the endpoint even bothered to check.
+                // same generic message as bad credentials so we don't leak anything
                 return Unauthorized(new { Error = "Invalid email or password." });
             }
             var result = await _authControl.AuthenticateAsync(
@@ -119,18 +126,19 @@ namespace AegisVault.Api.Controllers
             var credentials = await _credentialMapper.FindCredentialByUserIdAsync(user.UserId);
             var totpEnabled = credentials?.TotpEnabled ?? false;
 
-            // Password ok — always issue a short-lived pending token, never a full session.
-            // A full aegis_session is only minted by /verify-totp after the TOTP factor is
-            // proven. This is what makes 2FA mandatory: an attacker with a valid password can
-            // only reach /totp-setup and /verify-totp, nothing else, until they prove TOTP.
+            // password ok, but only hand out a short-lived pending token here.
+            // the full session only comes from /verify-totp, so 2FA can't be skipped
             var pendingToken = await _sessionControl.CreatePendingAuthAsync(
                 user.UserId,
                 ClientType.WEB,
                 HttpContext.Connection.RemoteIpAddress,
                 Request.Headers.UserAgent.ToString());
             SetPendingCookie(pendingToken);
+            SetPendingCookie(pendingToken);
             return Ok(new
             {
+                totpRequired = true,
+                mustCompleteSetup = !totpEnabled,
                 totpRequired = true,
                 mustCompleteSetup = !totpEnabled,
             });
@@ -144,14 +152,13 @@ namespace AegisVault.Api.Controllers
                 var allowed = await _recoveryControl.InitiatePasswordResetAsync(request.Email);
                 if (!allowed)
                 {
-                    // NFSR-6.1 rate limit hit. Safe to be explicit: the limit is counted per
-                    // requested email regardless of account existence, so a 429 reveals nothing
-                    // about whether the account is real.
+                    // NFSR-6.1 rate limit. counted per email whether the account exists or not,
+                    // so the 429 leaks nothing
                     return StatusCode(StatusCodes.Status429TooManyRequests,
                         new { Error = "Too many recovery requests for this email. Try again later." });
                 }
             }
-            // Always the same response — do not leak account existence or format validity.
+            // always the same response so we don't leak whether the account exists
             return Ok(new { Message = "If your account exists, a recovery code has been sent to your email." });
         }
 
@@ -162,11 +169,25 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
             }
-            // Try email-OTP first, then backup-code lookup. We do NOT consume the backup code
-            // here — the actual consume happens inside reset-password. Verify is just a
-            // pre-check so the UI can tell the user "your code is fine, now set a new password"
-            // before they've typed one.
+            // pre-check only, don't consume the backup code here. reset-password does the actual consume
             var valid = await _recoveryControl.VerifyResetCodeAsync(request.Email, request.Code);
+            if (!valid)
+            {
+                var user = await _accountControl.GetUserProfileAsync(request.Email);
+                if (user is not null)
+                {
+                    var candidate = request.Code.Trim().ToUpperInvariant();
+                    var active = await _recoveryControl.PeekActiveBackupCodesAsync(user.UserId);
+                    foreach (var bcode in active)
+                    {
+                        if (BCrypt.Net.BCrypt.Verify(candidate, bcode.CodeHash))
+                        {
+                            valid = true;
+                            break;
+                        }
+                    }
+                }
+            }
             if (!valid)
             {
                 var user = await _accountControl.GetUserProfileAsync(request.Email);
@@ -195,6 +216,7 @@ namespace AegisVault.Api.Controllers
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
         {
             if (!IsValidEmail(request.Email))
+            if (!IsValidEmail(request.Email))
             {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
             }
@@ -202,20 +224,33 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = PasswordRequirementsMessage });
             }
-            // SFR-1.13: accept either a valid email one-time code OR a valid unused backup code.
-            // Try the email-OTP path first (numeric, cheap SHA-256 lookup); fall back to the
-            // backup-code path (10 alphanumeric, bcrypt enumeration) only when the code itself
-            // didn't match — a PasswordReused outcome means the factor was already proven, so
-            // there's nothing to gain from the second lookup.
+            // SFR-1.13: email OTP or an unused backup code both work here.
+            // try the cheap OTP lookup first, only fall back to the bcrypt backup-code path on no match
             var outcome = await _recoveryControl.ResetPasswordAsync(request.Email, request.Code, request.NewPassword);
             if (outcome == PasswordResetOutcome.InvalidCode)
             {
                 outcome = await _recoveryControl.ResetPasswordWithBackupCodeAsync(request.Email, request.Code.Trim().ToUpperInvariant(), request.NewPassword);
             }
+            if (outcome == PasswordResetOutcome.Success)
+            {
+                // FR-5.3: email the owner that recovery happened. audit entry gets written
+                // inside AccountRecoveryControl (FR-7.1)
+                var recoveredUser = await _accountControl.GetUserProfileAsync(request.Email);
+                if (recoveredUser is not null)
+                {
+                    await _notification.SendEmailNotificationAsync(
+                        recoveredUser.UserId,
+                        NotificationEventType.ACCOUNT_RECOVERY,
+                        "AegisVault: your password was reset",
+                        "Your AegisVault password was just reset using an account-recovery code and all active sessions were signed out. " +
+                        "If this wasn't you, contact support and secure your email account.",
+                        HttpContext.RequestAborted);
+                }
+            }
             return outcome switch
             {
                 PasswordResetOutcome.Success => Ok(new { Message = "Password has been reset successfully." }),
-                // Safe to be specific here: this branch is only reachable with a proven recovery factor.
+                // ok to be specific, only reachable with a valid recovery code
                 PasswordResetOutcome.PasswordReused => BadRequest(new { Error = "Your new password must be different from your current password." }),
                 _ => BadRequest(new { Error = "Invalid or expired recovery code." }),
             };
@@ -224,26 +259,29 @@ namespace AegisVault.Api.Controllers
 
         // -----------------------------------------
         // TOTP setup + verification (aegis_pending cookie flow)
+        // TOTP setup + verification (aegis_pending cookie flow)
         // -----------------------------------------
 
-        // Displays the QR code + manual entry key for the setup wizard. Accepts the pending
-        // cookie only — the full session cookie is never held while TOTP is unverified.
-        // Idempotent: repeat calls return the same secret while TotpEnabled=false. Refuses
-        // once TOTP is already enabled (which is only possible with a fresh pending cookie
-        // from a subsequent login, so this is really an anti-footgun guard).
+        // QR code + manual key for the setup wizard. pending cookie only,
+        // returns the same secret on repeat calls until TOTP is enabled
         [HttpGet("totp-setup")]
         public async Task<IActionResult> TotpSetup()
         {
             var pending = ReadPendingContext();
             if (pending is null) return Unauthorized();
+            var pending = ReadPendingContext();
+            if (pending is null) return Unauthorized();
 
+            var user = await _accountControl.GetUserProfileByIdAsync(pending.Value.userId);
             var user = await _accountControl.GetUserProfileByIdAsync(pending.Value.userId);
             if (user is null) return Unauthorized();
 
             try
             {
                 var secret = await _authControl.EnableTotpAsync(pending.Value.userId);
+                var secret = await _authControl.EnableTotpAsync(pending.Value.userId);
                 var manualKey = FormatManualKey(secret);
+                var otpauthUri = $"otpauth://totp/AegisVault:{Uri.EscapeDataString(user.Email)}?secret={secret}&issuer=AegisVault&algorithm=SHA1&digits=6&period=30";
                 var otpauthUri = $"otpauth://totp/AegisVault:{Uri.EscapeDataString(user.Email)}?secret={secret}&issuer=AegisVault&algorithm=SHA1&digits=6&period=30";
                 return Ok(new { secret, manualKey, otpauthUri });
             }
@@ -253,8 +291,8 @@ namespace AegisVault.Api.Controllers
             }
         }
 
-        // Handles both login-completion and initial setup — same code path, because
-        // VerifyTotpAsync flips TotpEnabled=true on the first successful verification.
+        // handles first-time setup and normal login the same way, VerifyTotpAsync
+        // flips TotpEnabled on the first success
         [HttpPost("verify-totp")]
         public async Task<IActionResult> VerifyTotp([FromBody] VerifyTotpRequest request)
         {
@@ -265,8 +303,7 @@ namespace AegisVault.Api.Controllers
             return await CompletePendingLoginAsync(pendingToken, request.Code);
         }
 
-        // Reads and validates the pending cookie. Returns (userId, jti) on success or null.
-        // On invalid/expired token, clears the cookie so the browser doesn't keep resending it.
+        // clears the cookie on a bad token so the browser stops resending it
         private (Guid userId, string jti)? ReadPendingContext()
         {
             if (!Request.Cookies.TryGetValue(PendingCookieName, out var token) || string.IsNullOrEmpty(token))
@@ -293,23 +330,17 @@ namespace AegisVault.Api.Controllers
 
             var (pendingUserId, pendingJti) = validation.Value;
 
-            // Snapshot TotpEnabled state BEFORE verification so we can detect the first-setup
-            // moment (was false → true) and auto-issue backup codes in the same response.
+            // snapshot TotpEnabled before verifying so we know if this was first-time setup
+            // (backup codes get issued below in the same response)
             var credsBefore = await _credentialMapper.FindCredentialByUserIdAsync(pendingUserId);
             var wasFirstSetup = credsBefore is not null && !credsBefore.TotpEnabled;
 
-            // Try the TOTP first (6-digit numeric), then fall back to backup code (10 alphanumeric).
-            // Detection is by shape: exactly 6 ASCII digits → TOTP; anything else → backup code path.
+            // exactly 6 digits = TOTP, anything else gets treated as a backup code
             bool ok = LooksLikeTotp(code)
                 ? await _authControl.VerifyTotpAsync(pendingUserId, code)
                 : await _recoveryControl.VerifyAndConsumeBackupCodeAsync(pendingUserId, code.Trim().ToUpperInvariant());
             if (!ok)
             {
-                var failedUser = await _accountControl.GetUserProfileByIdAsync(pendingUserId);
-                await TryAuditAsync(AuditEventType.LOGIN_FAILURE, AuditSeverity.HIGH, "Second-factor verification failed.", pendingUserId, failedUser?.Role.ToString(), AuditTargetType.USER_ACCOUNT, pendingUserId, new Dictionary<string, string?>
-                {
-                    ["reason"] = LooksLikeTotp(code) ? "BAD_TOTP" : "BAD_BACKUP_CODE",
-                });
                 return BadRequest(new { Error = "Invalid verification code." });
             }
 
@@ -320,21 +351,15 @@ namespace AegisVault.Api.Controllers
                 return Unauthorized();
             }
 
-            // Issue backup codes exactly once, at the moment the user first completes TOTP setup.
-            // Later logins (TotpEnabled was already true) don't regenerate them — that would be
-            // both surprising and would silently invalidate the ones the user saved earlier.
+            // backup codes only get issued once, on first setup. regenerating every login
+            // would silently invalidate the ones the user already saved
             string[]? backupCodes = null;
             if (wasFirstSetup)
             {
                 backupCodes = await _recoveryControl.GenerateBackupCodesAsync(pendingUserId);
-                await TryAuditAsync(AuditEventType.TOTP_REGENERATED, AuditSeverity.MEDIUM, "Two-factor authenticator secret generated during setup.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, new Dictionary<string, string?>
-                {
-                    ["reason"] = "INITIAL_TOTP_SETUP",
-                });
             }
 
-            // Revoke the pending session row and issue the full one atomically-enough — order matters
-            // only for the "immediately revoked" edge case, which the middleware would reject anyway.
+            // revoke the pending session first, then mint the real one
             await _sessionControl.RevokeSessionByJwtIdAsync(pendingJti);
 
             var sessionToken = await _sessionControl.CreateUserSessionAsync(
@@ -346,15 +371,6 @@ namespace AegisVault.Api.Controllers
 
             ClearPendingCookie();
             SetSessionCookie(sessionToken);
-
-            await TryAuditAsync(AuditEventType.LOGIN_SUCCESS, AuditSeverity.LOW, "User completed two-factor sign-in.", user.UserId, user.Role.ToString(), AuditTargetType.USER_ACCOUNT, user.UserId, new Dictionary<string, string?>
-            {
-                ["clientType"] = ClientType.WEB.ToString(),
-            });
-            await TryAuditAsync(AuditEventType.SESSION_CREATED, AuditSeverity.LOW, "User session created after successful two-factor sign-in.", user.UserId, user.Role.ToString(), AuditTargetType.SESSION, user.UserId, new Dictionary<string, string?>
-            {
-                ["clientType"] = ClientType.WEB.ToString(),
-            });
 
             return Ok(new
             {
@@ -380,6 +396,36 @@ namespace AegisVault.Api.Controllers
             return true;
         }
 
+        // FR-1.4: current user's profile + security settings
+        [Authorize]
+        [HttpGet("me")]
+        public async Task<IActionResult> Me()
+        {
+            var userId = GetAuthenticatedUserId();
+            if (userId is null) return Unauthorized();
+
+            var user = await _accountControl.GetUserProfileByIdAsync(userId.Value);
+            if (user is null) return Unauthorized();
+
+            var credentials = await _credentialMapper.FindCredentialByUserIdAsync(userId.Value);
+            return Ok(new
+            {
+                id = user.UserId,
+                email = user.Email,
+                displayName = user.DisplayName,
+                role = user.Role,
+                status = user.AccountStatus,
+                createdAt = user.CreatedAt,
+                lastLoginAt = user.LastLoginAt,
+                security = new
+                {
+                    totpEnabled = credentials?.TotpEnabled ?? false,
+                    passwordChangedAt = credentials?.PasswordChangedAt,
+                    totpRotatedAt = credentials?.TotpRotatedAt,
+                },
+            });
+        }
+
         [Authorize]
         [HttpPost("change-password")]
         public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
@@ -391,16 +437,110 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = PasswordRequirementsMessage });
             }
+            if (!IsValidPassword(request.NewPassword))
+            {
+                return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
             var success = await _authControl.ChangePasswordAsync(userId.Value, request.OldPassword, request.NewPassword);
             if (!success)
             {
                 return BadRequest(new { Error = "Old password is incorrect." });
             }
-            await TryAuditAsync(AuditEventType.PASSWORD_CHANGED, AuditSeverity.MEDIUM, "User password changed.", userId.Value, User.FindFirst(ClaimTypes.Role)?.Value, AuditTargetType.USER_ACCOUNT, userId.Value, new Dictionary<string, string?>
-            {
-                ["reason"] = "SELF_SERVICE_PASSWORD_CHANGE",
-            });
+
+            await _auditLogControl.AppendSafeAsync(
+                AuditEventType.PASSWORD_CHANGED,
+                AuditSeverity.MEDIUM,
+                "Password changed after re-authentication.",
+                userId.Value,
+                User.FindFirst(ClaimTypes.Role)?.Value ?? "USER",
+                AuditTargetType.USER_ACCOUNT,
+                userId.Value,
+                null,
+                HttpContext.RequestAborted);
+            await _notification.SendInAppNotificationAsync(
+                userId.Value,
+                NotificationEventType.PASSWORD_CHANGED,
+                "Password changed",
+                "Your account password was changed. If this wasn't you, recover your account immediately.",
+                HttpContext.RequestAborted);
+
             return Ok(new { Message = "Password changed successfully." });
+        }
+
+        // FR-1.5: regenerate TOTP after password re-auth. TotpEnabled stays off
+        // until the new device is verified
+        [Authorize]
+        [HttpPost("replace-totp")]
+        public async Task<IActionResult> ReplaceTotp([FromBody] ReplaceTotpRequest request)
+        {
+            var userId = GetAuthenticatedUserId();
+            if (userId is null) return Unauthorized();
+
+            var user = await _accountControl.GetUserProfileByIdAsync(userId.Value);
+            if (user is null) return Unauthorized();
+
+            var secret = await _authControl.RegenerateTotpAsync(userId.Value, request.Password);
+            if (secret is null)
+            {
+                return BadRequest(new { Error = "Password is incorrect." });
+            }
+
+            await _notification.SendInAppNotificationAsync(
+                userId.Value,
+                NotificationEventType.TOTP_REGENERATED,
+                "Authenticator replaced",
+                "Your two-factor authenticator was regenerated. Scan the new QR code before your next sign-in.",
+                HttpContext.RequestAborted);
+
+            var manualKey = FormatManualKey(secret);
+            var otpauthUri = $"otpauth://totp/AegisVault:{Uri.EscapeDataString(user.Email)}?secret={secret}&issuer=AegisVault&algorithm=SHA1&digits=6&period=30";
+            return Ok(new { secret, manualKey, otpauthUri });
+        }
+
+        // FR-1.5: confirm the new authenticator now instead of waiting for the next login
+        [Authorize]
+        [HttpPost("confirm-totp")]
+        public async Task<IActionResult> ConfirmTotp([FromBody] VerifyTotpRequest request)
+        {
+            var userId = GetAuthenticatedUserId();
+            if (userId is null) return Unauthorized();
+
+            var ok = await _authControl.VerifyTotpAsync(userId.Value, request.Code);
+            if (!ok)
+            {
+                return BadRequest(new { Error = "Invalid verification code." });
+            }
+            return Ok(new { Message = "Authenticator confirmed." });
+        }
+
+        // FR-1.5 / FR-1.6: regenerate backup codes after password re-auth, wipes any unused ones
+        [Authorize]
+        [HttpPost("regenerate-backup-codes")]
+        public async Task<IActionResult> RegenerateBackupCodes([FromBody] ReplaceTotpRequest request)
+        {
+            var userId = GetAuthenticatedUserId();
+            if (userId is null) return Unauthorized();
+
+            var credentials = await _credentialMapper.FindCredentialByUserIdAsync(userId.Value);
+            if (credentials is null || !BCrypt.Net.BCrypt.Verify(request.Password, credentials.PasswordHash))
+            {
+                return BadRequest(new { Error = "Password is incorrect." });
+            }
+
+            var backupCodes = await _recoveryControl.GenerateBackupCodesAsync(userId.Value);
+
+            await _auditLogControl.AppendSafeAsync(
+                AuditEventType.TOTP_REGENERATED,
+                AuditSeverity.MEDIUM,
+                "Backup codes regenerated after password re-authentication.",
+                userId.Value,
+                User.FindFirst(ClaimTypes.Role)?.Value ?? "USER",
+                AuditTargetType.USER_ACCOUNT,
+                userId.Value,
+                null,
+                HttpContext.RequestAborted);
+
+            return Ok(new { backupCodes });
         }
 
         [Authorize]
@@ -426,10 +566,7 @@ namespace AegisVault.Api.Controllers
         // Private Helpers
         // -----------------------------------------
 
-        // Mirrors the frontend's email regex — accepts anything that has a non-whitespace
-        // local part, an @, a non-whitespace domain, a dot, and a non-whitespace TLD.
-        // Not RFC-perfect; the goal is to reject obviously-bad input and let SMTP validate
-        // the rest at delivery time.
+        // same regex as the frontend. not RFC-perfect, just rejects obviously bad input
         private static bool IsValidEmail(string? email)
         {
             if (string.IsNullOrWhiteSpace(email)) return false;
@@ -440,17 +577,12 @@ namespace AegisVault.Api.Controllers
                 TimeSpan.FromMilliseconds(200));
         }
 
-        // Mirrors the frontend passwordRules AND enforces NFSR-1.1 (12–128 chars). Frontend rules
-        // are a UX hint; this is the actual gate — never rely on the client to check password
-        // strength, since anyone with curl / Burp can bypass it.
+        // NFSR-1.1: server-side password gate, the frontend rules are just a UX hint
         private const string PasswordRequirementsMessage =
             "Password must be 12–128 characters, include uppercase, lowercase, a digit, and a symbol, and must not be a commonly-known password.";
 
-        // SFR-1.3: compact denylist of passwords that satisfy the character-class rules but are
-        // well-known to be weak. Case-insensitive match against the whole password. This is
-        // defence-in-depth, not comprehensive — for real production, plug in the Pwned Passwords
-        // k-anonymity API or ship a longer list. Matches focus on 12+ char variants that would
-        // pass the class rules above.
+        // SFR-1.3: small denylist of weak passwords that still pass the class rules.
+        // real production would use the Pwned Passwords API instead
         private static readonly HashSet<string> PasswordDenylist = new(StringComparer.OrdinalIgnoreCase)
         {
             "Password12345!", "Password12345@", "Password1234!!", "Password1!23456", "Passw0rd!Passw0rd!",
@@ -527,45 +659,9 @@ namespace AegisVault.Api.Controllers
             });
         }
 
-        private Guid? GetAuthenticatedUserId()
-        {
-            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-            return Guid.TryParse(userIdClaim, out var userId) ? userId : null;
-        }
-
-        private async Task TryAuditAsync(AuditEventType eventType, AuditSeverity severity, string summary, Guid actorId, string? actorRole, AuditTargetType? targetType, Guid? targetId, IReadOnlyDictionary<string, string?> metadata)
-        {
-            try
-            {
-                await _auditLogControl.AppendAsync(new AuditEventRequest(
-                    eventType,
-                    severity,
-                    summary,
-                    new AuditActorContext(actorId, actorRole),
-                    new AuditTargetContext(targetType, targetId),
-                    new AuditMetadataContext(
-                        HttpContext.Connection.RemoteIpAddress?.ToString(),
-                        Request.Headers.UserAgent.ToString(),
-                        null,
-                        metadata)),
-                    HttpContext.RequestAborted);
-            }
-            catch
-            {
-                // Authentication/logout responses should not expose audit persistence failures.
-            }
-        }
-
-        private static string Sha256Hex(string value)
-        {
-            var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value));
-            return Convert.ToHexString(bytes).ToLowerInvariant();
-        }
-
         private static string FormatManualKey(string secret)
         {
-            // Group the base32 secret into 4-char blocks for easier manual entry.
+            // 4-char blocks so the secret is easier to type manually
             var chunks = new System.Text.StringBuilder();
             for (int i = 0; i < secret.Length; i += 4)
             {
@@ -578,12 +674,27 @@ namespace AegisVault.Api.Controllers
 
     // -----------------------------------------
     // Data Transfer Objects (DTOs)
+    // FSR-2.1: [ApiController] auto-rejects requests that fail these DataAnnotations with a 400.
+    // The controls still re-validate (password policy, email format) as the real gate.
     // -----------------------------------------
-    public record RegisterRequest(string Email, string DisplayName, string Password);
-    public record LoginRequest(string Email, string Password);
-    public record ForgotPasswordRequest(string Email);
-    public record VerifyResetCodeRequest(string Email, string Code);
-    public record ResetPasswordRequest(string Email, string Code, string NewPassword);
-    public record VerifyTotpRequest(string Code);
-    public record ChangePasswordRequest(string OldPassword, string NewPassword);
+    public record RegisterRequest(
+        [Required, EmailAddress, StringLength(254)] string Email,
+        [Required, StringLength(100, MinimumLength = 1)] string DisplayName,
+        [Required, StringLength(128, MinimumLength = 12)] string Password);
+    public record LoginRequest(
+        [Required, EmailAddress, StringLength(254)] string Email,
+        [Required, StringLength(128)] string Password);
+    public record ForgotPasswordRequest([Required, EmailAddress, StringLength(254)] string Email);
+    public record VerifyResetCodeRequest(
+        [Required, EmailAddress, StringLength(254)] string Email,
+        [Required, StringLength(64, MinimumLength = 6)] string Code);
+    public record ResetPasswordRequest(
+        [Required, EmailAddress, StringLength(254)] string Email,
+        [Required, StringLength(64, MinimumLength = 6)] string Code,
+        [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
+    public record VerifyTotpRequest([Required, StringLength(16, MinimumLength = 6)] string Code);
+    public record ChangePasswordRequest(
+        [Required, StringLength(128)] string OldPassword,
+        [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
+    public record ReplaceTotpRequest([Required, StringLength(128)] string Password);
 }

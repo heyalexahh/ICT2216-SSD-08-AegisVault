@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
+<<<<<<< HEAD
+public class NotificationMapper : iNotificationMapper
+=======
 public class NotificationMapper : INotificationMapper
+>>>>>>> origin/dev
 {
     private readonly AppDbContext db;
 
@@ -89,4 +93,26 @@ public class NotificationMapper : INotificationMapper
             && notification.CreatedAt >= since,
             cancellationToken);
     }
+<<<<<<< HEAD
+
+    public async Task<int> CountConsecutiveEmailFailuresAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var recent = await db.Notifications
+            .AsNoTracking()
+            .Where(n => n.UserId == userId && n.Channel == NotificationChannel.EMAIL)
+            .OrderByDescending(n => n.CreatedAt)
+            .Take(3)
+            .Select(n => n.DeliveryStatus)
+            .ToListAsync(cancellationToken);
+
+        var consecutiveFailures = 0;
+        foreach (var status in recent)
+        {
+            if (status == DeliveryStatus.FAILED) consecutiveFailures++;
+            else break;
+        }
+        return consecutiveFailures;
+    }    
+=======
+>>>>>>> origin/dev
 }

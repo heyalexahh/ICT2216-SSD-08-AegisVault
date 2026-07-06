@@ -41,24 +41,25 @@ export interface RiskPreview {
   affectedUserConfigurations: number;
 }
 
-function assertMockMode() {
-  // Real admin endpoints aren't wired yet, so mocks stay active in every build.
-  // Restore a VITE_USE_MOCK_API gate once real services exist.
-}
-
 function delay<T>(value: T, ms = 80): Promise<T> {
-  assertMockMode();
   return new Promise((resolve) => {
     window.setTimeout(() => resolve(structuredClone(value)), ms);
   });
 }
 
-let users = structuredClone(mockAdminUsers);
-let actions = structuredClone(mockAdminActions);
-let riskConfiguration = structuredClone(mockRiskConfiguration);
+// vitest keeps using fixtures so tests stay offline, dev/prod hit the real AdminController (FR-6.1/6.2)
+const isTestEnv = import.meta.env.MODE === "test";
 
+<<<<<<< HEAD
+// dev/prod start empty and fill from the real API; only test mode seeds fixtures, so no
+// fabricated admin history or risk config ships to production
+let users = isTestEnv ? structuredClone(mockAdminUsers) : [];
+let actions = isTestEnv ? structuredClone(mockAdminActions) : [];
+let riskConfiguration = isTestEnv ? structuredClone(mockRiskConfiguration) : secureDefaultRiskConfiguration;
+=======
 // Under Vitest (MODE === "test") the admin user-management methods return mock fixtures so the existing tests keep passing. On the dev server and in production they call the real AdminController endpoints (FR-6.1/6.2).
 const isTestEnv = import.meta.env.MODE === "test";
+>>>>>>> origin/dev
 
 interface AdminUserSummaryApi {
   userId: string;
@@ -71,7 +72,11 @@ interface AdminUserSummaryApi {
   lastLoginAt: string | null;
 }
 
+<<<<<<< HEAD
+// "MM DD YYYY HH:MM:SS" in Singapore time
+=======
 // Renders timestamps as "MM DD YYYY HH:MM:SS" in Singapore time.
+>>>>>>> origin/dev
 function formatSgt(iso: string | null | undefined): string {
   if (!iso) return "Never";
   const date = new Date(iso);
@@ -92,7 +97,11 @@ function formatSgt(iso: string | null | undefined): string {
   return `${parts.month} ${parts.day} ${parts.year} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
+<<<<<<< HEAD
+// session-local action log for the details drawer, resets on refresh (audit log module is the real record)
+=======
 // Session-local record of admin actions (reason included) so the details drawer can show what happened. The permanent, tamper-evident record is the audit log module — until that lands, this resets on page refresh.
+>>>>>>> origin/dev
 interface AdminActionLogEntry {
   userId: string;
   label: string;
@@ -297,7 +306,11 @@ export const adminService = {
       totals,
       attentionUsers: sourceUsers.filter((user) => user.attentionReason).slice(0, 5),
       recentActions: isTestEnv ? actions.slice(0, 4) : actions.filter((action) => sourceUsers.some((user) => action.maskedTargetUser === user.maskedEmail)).slice(0, 4),
+<<<<<<< HEAD
+      riskSummary: isTestEnv ? riskConfiguration : await this.getRiskConfiguration(),
+=======
       riskSummary: riskConfiguration,
+>>>>>>> origin/dev
     });
   },
 

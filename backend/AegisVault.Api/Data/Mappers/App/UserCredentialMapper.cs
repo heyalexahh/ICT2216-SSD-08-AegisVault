@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class UserCredentialMapper : IUserCredentialMapper
+public class UserCredentialMapper : iUserCredentialMapper
 {
     private readonly AppDbContext _context;
 
@@ -79,6 +79,18 @@ public class UserCredentialMapper : IUserCredentialMapper
         if (credential != null)
         {
             credential.LockedUntil = lockedUntil;
+            await _context.SaveChangesAsync();
+        }
+    }
+
+    public async Task UpdateTotpLastStepAsync(Guid userId, long step)
+    {
+        var credential = await _context.UserCredentials
+            .FirstOrDefaultAsync(c => c.UserId == userId);
+
+        if (credential != null)
+        {
+            credential.TotpLastStep = step;
             await _context.SaveChangesAsync();
         }
     }

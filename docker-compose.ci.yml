@@ -5,7 +5,7 @@ name: aegisvault-ci
 
 services:
   db-app:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e013e867e712fec275706a6c51c966f0bb0c93cfa8f51000f85a15f9865a28cb
     environment:
       POSTGRES_USER: aegis
       POSTGRES_PASSWORD: ci_only_pw
@@ -18,7 +18,7 @@ services:
       retries: 20
 
   db-audit:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e013e867e712fec275706a6c51c966f0bb0c93cfa8f51000f85a15f9865a28cb
     environment:
       POSTGRES_USER: audit_owner
       POSTGRES_PASSWORD: ci_only_audit_owner_pw
@@ -38,7 +38,10 @@ services:
   backend:
     build: ./backend
     environment:
-      ASPNETCORE_ENVIRONMENT: CI
+      # Throwaway passive-scan stack: run as Development so the local secret fallbacks apply
+      # (JWT/crypto/audit keys are mandatory outside Development). The app never enables the
+      # developer exception page, so nothing security-relevant changes for the DAST scan.
+      ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "5000"
       ConnectionStrings__AppDb: "Host=db-app;Port=5432;Database=aegisvault;Username=aegis;Password=ci_only_pw"
       ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_writer;Password=ci_only_audit_writer_pw"

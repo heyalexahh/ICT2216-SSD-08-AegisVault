@@ -25,8 +25,7 @@ export const passwordRules = [
   { id: "symbol", label: "Includes a symbol", test: (value: string) => /[^A-Za-z0-9]/.test(value) },
 ];
 
-// The backend serialises enums as UPPER_SNAKE. Map to the frontend's PascalCase enums here so
-// the rest of the app doesn't need to know.
+// backend sends UPPER_SNAKE enums, map them to our PascalCase ones here
 interface LoginResponseUser {
   id: string;
   displayName: string;
@@ -37,14 +36,22 @@ interface LoginResponseUser {
 
 interface LoginResponse {
   user: LoginResponseUser;
+<<<<<<< HEAD
+  // only present right after TOTP enrolment, shown once and never re-fetched (SFR-1.9)
+=======
   // Present only on the first-setup-completion response (when TOTP was just enrolled).
   // Displayed once to the user and then dropped — never re-fetched (SFR-1.9).
+>>>>>>> origin/dev
   backupCodes?: string[] | null;
 }
 
 export interface TotpVerifyResult {
   user: CurrentUser;
+<<<<<<< HEAD
+  // null unless this verify finished initial TOTP enrolment
+=======
   // Populated only when the verify call completed initial TOTP enrolment. Otherwise null.
+>>>>>>> origin/dev
   backupCodes: string[] | null;
 }
 
@@ -81,9 +88,13 @@ function toCurrentUser(payload: LoginResponseUser): CurrentUser {
   };
 }
 
+<<<<<<< HEAD
+// password login only gives a pending cookie, no full session until /verify-totp
+=======
 // Password login always yields a pending cookie — never a full session. The response tells
 // the client whether the next step is /login/2fa (verify existing enrolment) or /register/2fa
 // (complete enrolment first).
+>>>>>>> origin/dev
 interface LoginResultResponse {
   totpRequired: boolean;
   mustCompleteSetup?: boolean;
@@ -124,8 +135,12 @@ export const authService = {
       "/api/WebPortal/register",
       { method: "POST", body: { Email: request.email, DisplayName: request.displayName, Password: request.password } },
     );
+<<<<<<< HEAD
+    // register sets no cookie, so log in right after to make /totp-setup reachable
+=======
     // Register doesn't set a cookie — follow up with a login so /totp-setup is reachable.
     // A brand-new user has TotpEnabled=false, so backend gives us a full session directly.
+>>>>>>> origin/dev
     await authService.beginPasswordLogin({ email: request.email, password: request.password });
   },
 
@@ -137,27 +152,30 @@ export const authService = {
     };
   },
 
+<<<<<<< HEAD
+  // backupCodes come back non-null only on this first successful verify
+=======
   // Setup-time verify. Returns the same shape as verifyLoginTotp — backupCodes will be
   // non-null exactly on this first successful verification, because that's when the backend
   // generates them.
+>>>>>>> origin/dev
   async verifyRegistrationTotp(code: string): Promise<TotpVerifyResult> {
     return authService.verifyLoginTotp(code);
   },
 
   async completeRegistration(): Promise<void> {
-    // Session is already established from beginRegistration; nothing to do server-side.
+    // session already exists from beginRegistration, nothing to do
   },
 
   async logout(): Promise<void> {
     try {
       await apiRequest<unknown>("/api/WebPortal/logout", { method: "POST" });
     } catch {
-      // Swallow network errors so a stale local session can still be cleared.
+      // swallow network errors so a stale local session can still be cleared
     }
   },
 
-  // Recovery flow: request → verify → reset. The backend always responds to /forgot-password
-  // with a generic success message (no user enumeration); errors here are network-only.
+  // /forgot-password always returns generic success so emails can't be enumerated
   async requestPasswordReset(email: string): Promise<void> {
     await apiRequest<unknown, { Email: string }>("/api/WebPortal/forgot-password", {
       method: "POST",

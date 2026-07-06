@@ -2,6 +2,10 @@ using System.Text.RegularExpressions;
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Domain.Interfaces;
+using AuditEventType = AegisVault.Api.Domain.Entities.Audit.AuditEventType;
+using AuditSeverity = AegisVault.Api.Domain.Entities.Audit.AuditSeverity;
+using AuditTargetType = AegisVault.Api.Domain.Entities.Audit.AuditTargetType;
 
 namespace AegisVault.Api.Domain.Controls;
 
@@ -9,6 +13,26 @@ public class TrustedRecipientsControl
 {
     private static readonly Regex AddressPattern = new("^0x[0-9a-fA-F]{40}$", RegexOptions.Compiled);
 
+<<<<<<< HEAD
+    private readonly iTrustedRecipientMapper trustedRecipientMapper;
+    private readonly AuditLogControl? auditLogControl;
+    private readonly iNotificationSender notification;
+    private readonly iRateLimitCountersMapper? rateLimitMapper;
+
+    // caps how fast one user can add recipients, so a hijacked session can't bulk-add exfil addresses
+    private const int MaxAddsPerMinute = 20;
+
+    public TrustedRecipientsControl(
+        iTrustedRecipientMapper trustedRecipientMapper,
+        iNotificationSender notification,
+        AuditLogControl? auditLogControl = null,
+        iRateLimitCountersMapper? rateLimitMapper = null)
+    {
+        this.trustedRecipientMapper = trustedRecipientMapper;
+        this.notification = notification;
+        this.auditLogControl = auditLogControl;
+        this.rateLimitMapper = rateLimitMapper;
+=======
     private readonly ITrustedRecipientMapper trustedRecipientMapper;
     private readonly AuditLogControl? auditLogControl;
 
@@ -16,10 +40,20 @@ public class TrustedRecipientsControl
     {
         this.trustedRecipientMapper = trustedRecipientMapper;
         this.auditLogControl = auditLogControl;
+>>>>>>> origin/dev
     }
 
     public async Task<TrustedRecipientResponse> AddTrustedRecipientAsync(Guid userId, CreateTrustedRecipientRequest request, CancellationToken cancellationToken)
     {
+        if (rateLimitMapper is not null)
+        {
+            var count = await rateLimitMapper.IncrementAndGetAsync($"recipientadd:{userId}", ScopeType.USER, ActionType.TRUSTED_RECIPIENT_ADD, 1);
+            if (count > MaxAddsPerMinute)
+            {
+                throw new RateLimitExceededException("Too many trusted recipients added in a short time. Wait a moment and try again.");
+            }
+        }
+
         ValidateLabel(request.RecipientLabel);
         ValidateRecipientAddress(request.RecipientAddress);
 
@@ -39,9 +73,18 @@ public class TrustedRecipientsControl
 
         await trustedRecipientMapper.AddAsync(recipient, cancellationToken);
         await trustedRecipientMapper.SaveChangesAsync(cancellationToken);
+<<<<<<< HEAD
+
+        // FR-7.1: audit; FR-5.2/FR-5.3: notify the owner so a hijacked session adding an
+        // exfil address gets noticed fast
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRUSTED_RECIPIENT_ADDED,
+            AuditSeverity.MEDIUM,
+=======
         await auditLogControl.AppendSafeAsync(
             AuditEventType.TRUSTED_RECIPIENT_ADDED,
             AuditSeverity.LOW,
+>>>>>>> origin/dev
             "Trusted recipient added.",
             userId,
             "USER",
@@ -53,6 +96,23 @@ public class TrustedRecipientsControl
                 ["recipientAddressHash"] = AuditEventSafeAppender.Sha256Hex(recipient.RecipientAddress),
             },
             cancellationToken);
+<<<<<<< HEAD
+        await notification.SendInAppNotificationAsync(
+            userId,
+            NotificationEventType.TRUSTED_RECIPIENT_ADDED,
+            "New trusted recipient added",
+            $"Recipient '{recipient.RecipientLabel}' ({MaskAddress(recipient.RecipientAddress)}) was added to your trusted list.",
+            cancellationToken);
+        await notification.SendEmailNotificationAsync(
+            userId,
+            NotificationEventType.TRUSTED_RECIPIENT_ADDED,
+            "AegisVault: new trusted recipient added",
+            $"A new trusted recipient '{recipient.RecipientLabel}' ({MaskAddress(recipient.RecipientAddress)}) was added to your account. " +
+            "If you did not do this, sign in and remove it, then change your password.",
+            cancellationToken);
+
+=======
+>>>>>>> origin/dev
         return ToResponse(recipient);
     }
 
@@ -76,6 +136,10 @@ public class TrustedRecipientsControl
         recipient.Remarks = request.Remarks;
         recipient.UpdatedAt = DateTimeOffset.UtcNow;
         await trustedRecipientMapper.SaveChangesAsync(cancellationToken);
+<<<<<<< HEAD
+
+=======
+>>>>>>> origin/dev
         await auditLogControl.AppendSafeAsync(
             AuditEventType.TRUSTED_RECIPIENT_UPDATED,
             AuditSeverity.LOW,
@@ -84,11 +148,17 @@ public class TrustedRecipientsControl
             "USER",
             AuditTargetType.TRUSTED_RECIPIENT,
             recipient.TrustedRecipientId,
+<<<<<<< HEAD
+            null,
+            cancellationToken);
+
+=======
             new Dictionary<string, string?>
             {
                 ["network"] = recipient.NetworkType.ToString(),
             },
             cancellationToken);
+>>>>>>> origin/dev
         return ToResponse(recipient);
     }
 
@@ -102,6 +172,10 @@ public class TrustedRecipientsControl
             recipient.RemovedAt = now;
             recipient.UpdatedAt = now;
             await trustedRecipientMapper.SaveChangesAsync(cancellationToken);
+<<<<<<< HEAD
+
+=======
+>>>>>>> origin/dev
             await auditLogControl.AppendSafeAsync(
                 AuditEventType.TRUSTED_RECIPIENT_REMOVED,
                 AuditSeverity.MEDIUM,
@@ -112,16 +186,31 @@ public class TrustedRecipientsControl
                 recipient.TrustedRecipientId,
                 new Dictionary<string, string?>
                 {
+<<<<<<< HEAD
+                    ["recipientAddressHash"] = AuditEventSafeAppender.Sha256Hex(recipient.RecipientAddress),
+                },
+                cancellationToken);
+            await notification.SendInAppNotificationAsync(
+                userId,
+                NotificationEventType.TRUSTED_RECIPIENT_REMOVED,
+                "Trusted recipient removed",
+                $"Recipient '{recipient.RecipientLabel}' ({MaskAddress(recipient.RecipientAddress)}) was removed from your trusted list.",
+                cancellationToken);
+=======
                     ["network"] = recipient.NetworkType.ToString(),
                 },
                 cancellationToken);
+>>>>>>> origin/dev
         }
 
         return ToResponse(recipient);
     }
 
-    // Loads the recipient only if it belongs to the authenticated user; otherwise "not found"
-    // so a caller can't read or modify another user's recipients by id.
+    // NFR-3.3: notifications only ever get the masked address
+    private static string MaskAddress(string address) =>
+        address.Length <= 10 ? address : $"{address[..6]}...{address[^4..]}";
+
+    // "not found" for other users' recipients so ids can't be probed
     private async Task<TrustedRecipient> GetOwnedOrThrowAsync(Guid userId, Guid trustedRecipientId, CancellationToken cancellationToken)
     {
         var recipient = await trustedRecipientMapper.GetByIdAsync(trustedRecipientId, cancellationToken);
@@ -166,10 +255,12 @@ public class TrustedRecipientsControl
 }
 
 public sealed record CreateTrustedRecipientRequest(
-    string RecipientLabel,
-    string RecipientAddress,
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.StringLength(100, MinimumLength = 1)] string RecipientLabel,
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.RegularExpression("^0x[0-9a-fA-F]{40}$")] string RecipientAddress,
     NetworkType Network,
-    string? Remarks);
+    [System.ComponentModel.DataAnnotations.StringLength(500)] string? Remarks);
 
 public sealed record UpdateTrustedRecipientRequest(
     string RecipientLabel,

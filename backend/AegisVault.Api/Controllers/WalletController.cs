@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using AegisVault.Api.Domain.Controls;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,7 +6,7 @@ namespace AegisVault.Api.Controllers;
 
 [ApiController]
 [Authorize]
-public class WalletController : ControllerBase
+public class WalletController : BaseApiController
 {
     private readonly WalletControl walletControl;
     private readonly WalletVerificationControl walletVerificationControl;
@@ -29,7 +27,7 @@ public class WalletController : ControllerBase
         [FromBody] CreateWalletProfileRequest request,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -50,7 +48,7 @@ public class WalletController : ControllerBase
         [FromQuery] bool includeInactive,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         return Ok(await walletControl.GetWalletProfilesAsync(userId.Value, includeInactive, cancellationToken));
     }
@@ -60,7 +58,7 @@ public class WalletController : ControllerBase
         Guid walletId,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -78,7 +76,7 @@ public class WalletController : ControllerBase
         [FromBody] UpdateWalletProfileRequest request,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -99,7 +97,7 @@ public class WalletController : ControllerBase
         Guid walletId,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -116,7 +114,7 @@ public class WalletController : ControllerBase
         Guid walletId,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -138,7 +136,7 @@ public class WalletController : ControllerBase
         [FromBody] VerifyWalletChallengeRequest request,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -160,7 +158,7 @@ public class WalletController : ControllerBase
         [FromBody] CreateImportBatchRequest request,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -181,7 +179,7 @@ public class WalletController : ControllerBase
         Guid walletId,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -193,10 +191,4 @@ public class WalletController : ControllerBase
         }
     }
 
-    private Guid? GetUserId()
-    {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        return Guid.TryParse(claim, out var userId) ? userId : null;
-    }
 }

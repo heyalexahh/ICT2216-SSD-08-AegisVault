@@ -66,11 +66,19 @@ public class AlexFeatureContractTests
     }
 
     [Theory]
+<<<<<<< HEAD
+    [InlineData(typeof(iNotificationMapper), 7)]
+    [InlineData(typeof(iAuditLogMapper), 5)]
+    [InlineData(typeof(iAuditAnchorMapper), 3)]
+    [InlineData(typeof(iAuditExportMapper), 4)]
+    [InlineData(typeof(iAuditVerificationMapper), 3)]
+=======
     [InlineData(typeof(INotificationMapper), 7)]
     [InlineData(typeof(IAuditLogMapper), 5)]
     [InlineData(typeof(IAuditAnchorMapper), 3)]
     [InlineData(typeof(IAuditExportMapper), 4)]
     [InlineData(typeof(IAuditVerificationMapper), 3)]
+>>>>>>> origin/dev
     public void AlexMapperInterfacesExposeMeaningfulOperations(Type mapperType, int minimumMethodCount)
     {
         var methods = mapperType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);

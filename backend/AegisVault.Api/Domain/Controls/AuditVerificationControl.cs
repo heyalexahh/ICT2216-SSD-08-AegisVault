@@ -10,22 +10,40 @@ public sealed class AuditVerificationControl
 {
     private readonly AuditDbContext db;
     private readonly AuditLogControl auditLogControl;
+<<<<<<< HEAD
+    private readonly iAuditHashingService hashing;
+    private readonly iAuditSigningService signing;
+    private readonly AuditCanonicalizer canonicalizer;
+    private readonly AdminAlertControl? adminAlert;
+=======
     private readonly IAuditHashingService hashing;
     private readonly IAuditSigningService signing;
     private readonly AuditCanonicalizer canonicalizer;
+>>>>>>> origin/dev
 
     public AuditVerificationControl(
         AuditDbContext db,
         AuditLogControl auditLogControl,
+<<<<<<< HEAD
+        iAuditHashingService hashing,
+        iAuditSigningService signing,
+        AuditCanonicalizer canonicalizer,
+        AdminAlertControl? adminAlert = null)
+=======
         IAuditHashingService hashing,
         IAuditSigningService signing,
         AuditCanonicalizer canonicalizer)
+>>>>>>> origin/dev
     {
         this.db = db;
         this.auditLogControl = auditLogControl;
         this.hashing = hashing;
         this.signing = signing;
         this.canonicalizer = canonicalizer;
+<<<<<<< HEAD
+        this.adminAlert = adminAlert;
+=======
+>>>>>>> origin/dev
     }
 
     public async Task<AuditIntegritySummaryDto> GetSummaryAsync(CancellationToken cancellationToken)
@@ -136,6 +154,20 @@ public sealed class AuditVerificationControl
             })),
             cancellationToken);
 
+<<<<<<< HEAD
+        // FSR-6.6: a failed integrity check alerts administrators
+        if (result.Result != AuditVerificationResult.VALID && adminAlert is not null)
+        {
+            await adminAlert.RaiseAsync(
+                Entities.App.NotificationEventType.SECURITY_ALERT,
+                "Audit chain integrity failure",
+                $"Audit chain verification returned {result.Result}" +
+                (result.FailedSequenceNo is not null ? $" at sequence {result.FailedSequenceNo}." : "."),
+                cancellationToken);
+        }
+
+=======
+>>>>>>> origin/dev
         return ToDetail(verification);
     }
 

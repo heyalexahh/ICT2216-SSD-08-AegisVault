@@ -15,14 +15,14 @@ public class BlockExplorerImportControl
     private const int MaxImport = 100;
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    private readonly IBlockExplorerImportMapper blockExplorerImportMapper;
-    private readonly IWalletProfileMapper walletProfileMapper;
+    private readonly iBlockExplorerImportMapper blockExplorerImportMapper;
+    private readonly iWalletProfileMapper walletProfileMapper;
     private readonly IHttpClientFactory httpClientFactory;
     private readonly IConfiguration configuration;
 
     public BlockExplorerImportControl(
-        IBlockExplorerImportMapper blockExplorerImportMapper,
-        IWalletProfileMapper walletProfileMapper,
+        iBlockExplorerImportMapper blockExplorerImportMapper,
+        iWalletProfileMapper walletProfileMapper,
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration)
     {
@@ -43,6 +43,11 @@ public class BlockExplorerImportControl
         if (!wallet.IsActive)
         {
             throw new InvalidOperationException("Cannot import history for a deactivated wallet profile.");
+        }
+
+        if (wallet.OwnershipStatus != WalletOwnershipStatus.VERIFIED)
+        {
+            throw new InvalidOperationException("Wallet ownership must be verified before importing transaction history.");
         }
 
         var now = DateTimeOffset.UtcNow;

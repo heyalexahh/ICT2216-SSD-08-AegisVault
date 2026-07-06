@@ -23,10 +23,14 @@ export function RegisterAccountPage() {
 
   const ruleResults = useMemo(() => passwordRules.map((rule) => ({ ...rule, passed: rule.test(password) })), [password]);
 
+<<<<<<< HEAD
+  // don't derive these from `submitted` or the first submit click reads stale state
+=======
   // Real validity flags — used both by handleSubmit and by the display strings below. Keeping the
   // check independent of `submitted` state avoids the classic setState-timing pitfall where
   // reading `submitted` inside the same handler that just called setSubmitted(true) still sees
   // the old value, so bad values could slip through on the first submit click.
+>>>>>>> origin/dev
   const displayNameInvalid = !displayName.trim();
   const emailInvalid = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   const passwordInvalid = !ruleResults.every((rule) => rule.passed);
@@ -108,10 +112,14 @@ export function RegisterAccountPage() {
 export function BackupCodesPageComplete() {
   const navigate = useNavigate();
   const location = useLocation();
+<<<<<<< HEAD
+  // codes come via router state so a refresh loses them, they can't be re-fetched (SFR-1.9)
+=======
   // Codes arrive in router state from TotpSetupPage. On refresh state is lost — codes can't
   // be re-fetched (SFR-1.9: never redisplay backup codes after issuance), so we show a
   // "codes already used or refreshed" note instead. User already has an active session at
   // this point so this isn't a lockout, just a UX dead-end for that specific page.
+>>>>>>> origin/dev
   const codes = ((location.state as { backupCodes?: string[] } | null)?.backupCodes) ?? [];
   const [confirmed, setConfirmed] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -177,8 +185,12 @@ export function RecoveryRequestPage() {
       await authService.requestPasswordReset(email);
       navigate("/recover/verify", { state: { email } });
     } catch (err) {
+<<<<<<< HEAD
+      // show the backend message, mainly the NFSR-6.1 429 rate-limit one
+=======
       // Surface the backend message — notably the 429 "too many recovery requests" from the
       // NFSR-6.1 per-email rate limit.
+>>>>>>> origin/dev
       const message = err instanceof ApiError ? err.message : "Unable to submit the request. Try again in a moment.";
       setError(message);
     } finally {
@@ -206,8 +218,12 @@ export function RecoveryVerifyPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+<<<<<<< HEAD
+  // email comes via router state or ?email= from the reset email link, the code is never in the URL, user types it
+=======
   // Email arrives via router state (in-app flow) or ?email= (deep link from the reset email,
   // including admin-forced resets). The code is never in the URL — the user types it.
+>>>>>>> origin/dev
   const email = (location.state as { email?: string } | null)?.email
     ?? searchParams.get("email")
     ?? "";
@@ -269,10 +285,14 @@ export function RecoveryVerifyPage() {
   );
 }
 
+<<<<<<< HEAD
+// verify-reset-code takes a backup code too, so this reuses /recover/reset-password with the backup code as "code"
+=======
 // Recovery-flow: user forgot their password and doesn't have email access — they enter their
 // email + backup code, then set a new password. verify-reset-code accepts either an email OTP
 // or a backup code, so this hands off to the existing /recover/reset-password page with the
 // backup code as the "code" state field.
+>>>>>>> origin/dev
 export function BackupCodeRecoveryPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -321,10 +341,14 @@ export function BackupCodeRecoveryPage() {
   );
 }
 
+<<<<<<< HEAD
+// lost-authenticator login. verify-totp accepts a backup code too, it tells them apart by shape (6-digit vs 10-char)
+=======
 // Login-flow: user has their password but lost their authenticator — they enter a backup code
 // as an alternative to the 6-digit TOTP. Backend's verify-totp accepts both when the pending
 // cookie is set, distinguishing by shape (6-digit vs 10-char). On success it swaps for a full
 // session and returns the user profile just like the TOTP path.
+>>>>>>> origin/dev
 export function LoginBackupCodePage() {
   const { completeTotpLogin } = useAuth();
   const navigate = useNavigate();
@@ -396,8 +420,12 @@ export function ResetPasswordPage() {
       await authService.resetPassword(email, code, password);
       navigate("/recover/complete", { replace: true });
     } catch (err) {
+<<<<<<< HEAD
+      // show the backend's message if there is one instead of always blaming the code
+=======
       // Surface the backend's message when it sent one — e.g. "new password must be different
       // from your current password" — instead of always blaming the code.
+>>>>>>> origin/dev
       const message = err instanceof ApiError ? err.message : "Unable to reset your password. The code may have expired — request a new one.";
       setServerError(message);
     } finally {

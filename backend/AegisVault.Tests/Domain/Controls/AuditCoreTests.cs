@@ -66,7 +66,11 @@ public class AuditCoreTests
         }
     }
 
+<<<<<<< HEAD
+    private static AuditLogControl CreateAuditLogControl(iAuditLogMapper mapper) =>
+=======
     private static AuditLogControl CreateAuditLogControl(IAuditLogMapper mapper) =>
+>>>>>>> origin/dev
         new(mapper, new AuditHashingService(), CreateSigningService(), new AuditCanonicalizer());
 
     private static AuditSigningService CreateSigningService()
@@ -89,7 +93,11 @@ public class AuditCoreTests
             new AuditTargetContext(AuditTargetType.USER_ACCOUNT, Guid.Parse("11111111-1111-1111-1111-111111111111")),
             new AuditMetadataContext(null, null, DateTimeOffset.Parse("2026-07-06T00:00:00Z"), new Dictionary<string, string?> { ["safe"] = "true" }));
 
+<<<<<<< HEAD
+    private sealed class InMemoryAuditLogMapper : iAuditLogMapper
+=======
     private sealed class InMemoryAuditLogMapper : IAuditLogMapper
+>>>>>>> origin/dev
     {
         private readonly object gate = new();
         private readonly List<AuditLog> rows = [];
@@ -147,5 +155,18 @@ public class AuditCoreTests
                 return Task.CompletedTask;
             }
         }
+<<<<<<< HEAD
+
+        public Task<int> AssignAnchorAsync(long firstSequenceNo, long lastSequenceNo, Guid anchorId, CancellationToken cancellationToken)
+        {
+            lock (gate)
+            {
+                var affected = rows.Where(log => log.SequenceNo >= firstSequenceNo && log.SequenceNo <= lastSequenceNo && log.AnchorId == null).ToList();
+                foreach (var log in affected) log.AnchorId = anchorId;
+                return Task.FromResult(affected.Count);
+            }
+        }
+=======
+>>>>>>> origin/dev
     }
 }

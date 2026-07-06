@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
-public class UserAccountMapper : IUserAccountMapper
+public class UserAccountMapper : iUserAccountMapper
 {
     private readonly AppDbContext _context;
 

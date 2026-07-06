@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Copy } from "lucide-react";
 import QRCode from "qrcode";
+import QRCode from "qrcode";
 import { OtpInput } from "../../../components/auth/OtpInput";
 import { authService, type TotpSetup } from "../../../services/authService";
 import { AuthLayout } from "../../../layouts/AuthLayout";
@@ -22,7 +23,7 @@ export function TotpSetupPage() {
     void authService.getTotpSetup()
       .then(async (result) => {
         if (cancelled) return;
-        // Turn the otpauth:// URI into a data URL so the existing <img> renders a real QR.
+        // otpauth:// URI to data URL so the <img> can render the QR
         try {
           const qrCodeImageUrl = await QRCode.toDataURL(result.provisioningUri, { width: 160, margin: 1 });
           if (!cancelled) setSetup({ ...result, qrCodeImageUrl });
@@ -49,9 +50,9 @@ export function TotpSetupPage() {
     setError(null);
     try {
       const outcome = await authService.verifyRegistrationTotp(codeValue);
+      const outcome = await authService.verifyRegistrationTotp(codeValue);
       setCode(createEmptyOtp());
-      // The backend returns the plaintext backup codes exactly once, right here.
-      // Pass them via router state so a page refresh drops them (SFR-1.9 — never redisplay).
+      // backup codes only come back once, pass via router state so a refresh drops them (SFR-1.9)
       navigate("/register/backup-codes", { state: { backupCodes: outcome.backupCodes ?? [] } });
     } catch {
       setError("Unable to verify this code. Check your authenticator app and try again.");

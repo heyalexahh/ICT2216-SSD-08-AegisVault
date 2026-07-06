@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using AegisVault.Api.Domain.Controls;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,7 +6,7 @@ namespace AegisVault.Api.Controllers;
 
 [ApiController]
 [Authorize]
-public class TrustedRecipientsController : ControllerBase
+public class TrustedRecipientsController : BaseApiController
 {
     private readonly TrustedRecipientsControl control;
 
@@ -22,11 +20,15 @@ public class TrustedRecipientsController : ControllerBase
         [FromBody] CreateTrustedRecipientRequest request,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
             return Ok(await control.AddTrustedRecipientAsync(userId.Value, request, cancellationToken));
+        }
+        catch (RateLimitExceededException ex)
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { error = ex.Message });
         }
         catch (InvalidOperationException ex)
         {
@@ -42,7 +44,7 @@ public class TrustedRecipientsController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<TrustedRecipientResponse>>> GetTrustedRecipients(
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         return Ok(await control.GetTrustedRecipientsAsync(userId.Value, cancellationToken));
     }
@@ -53,7 +55,7 @@ public class TrustedRecipientsController : ControllerBase
         [FromBody] UpdateTrustedRecipientRequest request,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -74,7 +76,7 @@ public class TrustedRecipientsController : ControllerBase
         Guid recipientId,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -86,10 +88,4 @@ public class TrustedRecipientsController : ControllerBase
         }
     }
 
-    private Guid? GetUserId()
-    {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        return Guid.TryParse(claim, out var userId) ? userId : null;
-    }
 }

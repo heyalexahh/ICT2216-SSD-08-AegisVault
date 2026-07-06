@@ -1,14 +1,35 @@
 using System.Security.Cryptography;
 using System.Text;
 using AegisVault.Api.Data.Interfaces.App;
+<<<<<<< HEAD
+using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Domain.Interfaces;
+using AuditEventType = AegisVault.Api.Domain.Entities.Audit.AuditEventType;
+using AuditSeverity = AegisVault.Api.Domain.Entities.Audit.AuditSeverity;
+using AuditTargetType = AegisVault.Api.Domain.Entities.Audit.AuditTargetType;
+=======
 using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
+>>>>>>> origin/dev
 
 namespace AegisVault.Api.Domain.Controls;
 
 public class TransactionApprovalsControl
 {
+<<<<<<< HEAD
+    private readonly iTransactionRecordMapper transactionMapper;
+    private readonly iTransactionApprovalMapper approvalMapper;
+    private readonly iReauthentication reauthenticationControl;
+    private readonly AuditLogControl? auditLogControl;
+    private readonly iNotificationSender notification;
+
+    public TransactionApprovalsControl(
+        iTransactionRecordMapper transactionMapper,
+        iTransactionApprovalMapper approvalMapper,
+        iReauthentication reauthenticationControl,
+        iNotificationSender notification,
+=======
     private readonly ITransactionRecordMapper transactionMapper;
     private readonly ITransactionApprovalMapper approvalMapper;
     private readonly iReauthentication reauthenticationControl;
@@ -18,11 +39,16 @@ public class TransactionApprovalsControl
         ITransactionRecordMapper transactionMapper,
         ITransactionApprovalMapper approvalMapper,
         iReauthentication reauthenticationControl,
+>>>>>>> origin/dev
         AuditLogControl? auditLogControl = null)
     {
         this.transactionMapper = transactionMapper;
         this.approvalMapper = approvalMapper;
         this.reauthenticationControl = reauthenticationControl;
+<<<<<<< HEAD
+        this.notification = notification;
+=======
+>>>>>>> origin/dev
         this.auditLogControl = auditLogControl;
     }
 
@@ -45,6 +71,28 @@ public class TransactionApprovalsControl
             throw new InvalidOperationException("Only transactions pending approval can be approved.");
         }
 
+<<<<<<< HEAD
+        var verified = await reauthenticationControl.VerifyAndConsumeChallengeAsync(
+            request.ReauthChallengeId,
+            request.Password,
+            request.AuthenticatorCode,
+            expectedUserId: userId,
+            expectedTransactionId: transactionId,
+            expectedPurpose: ReauthPurpose.HIGH_RISK_TRANSACTION_APPROVAL);
+
+        if (!verified)
+        {
+            await auditLogControl.AppendSafeAsync(
+                AuditEventType.TRANSACTION_APPROVAL_ATTEMPTED,
+                AuditSeverity.HIGH,
+                "High-risk approval re-authentication failed; transaction rejected.",
+                userId,
+                "USER",
+                AuditTargetType.TRANSACTION_RECORD,
+                transactionId,
+                null,
+                cancellationToken);
+=======
         await auditLogControl.AppendSafeAsync(
             AuditEventType.TRANSACTION_APPROVAL_ATTEMPTED,
             AuditSeverity.HIGH,
@@ -65,6 +113,7 @@ public class TransactionApprovalsControl
 
         if (!verified)
         {
+>>>>>>> origin/dev
             await RejectTransactionAsync(userId, transactionId, request.ReauthChallengeId, "Reauthentication failed.", cancellationToken);
             throw new InvalidOperationException("Reauthentication failed.");
         }
@@ -85,16 +134,42 @@ public class TransactionApprovalsControl
 
         await approvalMapper.InsertApprovalAsync(approval, cancellationToken);
         await transactionMapper.UpdateTransactionStatusAsync(transactionId, TransactionStatus.APPROVED, cancellationToken);
+<<<<<<< HEAD
+
+        // FR-7.1: audit the approval; FR-5.2/FR-5.3: notify the owner in-app and by email
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_APPROVED,
+            AuditSeverity.HIGH,
+            "High-risk transaction approved after password + TOTP re-authentication.",
+=======
         await auditLogControl.AppendSafeAsync(
             AuditEventType.TRANSACTION_APPROVED,
             AuditSeverity.LOW,
             "High-risk transaction approved.",
+>>>>>>> origin/dev
             userId,
             "USER",
             AuditTargetType.TRANSACTION_RECORD,
             transactionId,
             new Dictionary<string, string?>
             {
+<<<<<<< HEAD
+                ["approvalSignatureHash"] = approval.ApprovalSignatureHash.ToLowerInvariant(),
+            },
+            cancellationToken);
+        await notification.SendInAppNotificationAsync(
+            userId,
+            NotificationEventType.TRANSACTION_APPROVED,
+            "High-risk transaction approved",
+            $"Transaction {transactionId} was approved after re-authentication.",
+            cancellationToken);
+        await notification.SendEmailNotificationAsync(
+            userId,
+            NotificationEventType.TRANSACTION_APPROVED,
+            "AegisVault: high-risk transaction approved",
+            $"A high-risk transaction ({transactionId}) on your account was approved after password and authenticator re-verification. " +
+            "If you did not approve this, secure your account immediately.",
+=======
                 ["approvalId"] = approval.ApprovalId.ToString(),
                 ["approvalSignatureHash"] = approval.ApprovalSignatureHash,
             },
@@ -108,6 +183,7 @@ public class TransactionApprovalsControl
             AuditTargetType.TRANSACTION_RECORD,
             transactionId,
             new Dictionary<string, string?> { ["status"] = TransactionStatus.APPROVED.ToString() },
+>>>>>>> origin/dev
             cancellationToken);
 
         return new TransactionApprovalResponse(
@@ -137,6 +213,8 @@ public class TransactionApprovalsControl
             throw new InvalidOperationException("Only transactions pending approval can be rejected.");
         }
 
+<<<<<<< HEAD
+=======
         await auditLogControl.AppendSafeAsync(
             AuditEventType.TRANSACTION_APPROVAL_ATTEMPTED,
             AuditSeverity.MEDIUM,
@@ -151,6 +229,7 @@ public class TransactionApprovalsControl
             },
             cancellationToken);
 
+>>>>>>> origin/dev
         var approval = await RejectTransactionAsync(
             userId,
             transactionId,
@@ -195,14 +274,27 @@ public class TransactionApprovalsControl
 
         await approvalMapper.InsertApprovalAsync(approval, cancellationToken);
         await transactionMapper.UpdateTransactionStatusAsync(transactionId, TransactionStatus.REJECTED, cancellationToken);
+<<<<<<< HEAD
+
+        await auditLogControl.AppendSafeAsync(
+            AuditEventType.TRANSACTION_REJECTED,
+            AuditSeverity.MEDIUM,
+            $"High-risk transaction rejected: {remarks}",
+=======
         await auditLogControl.AppendSafeAsync(
             AuditEventType.TRANSACTION_REJECTED,
             AuditSeverity.MEDIUM,
             "High-risk transaction rejected.",
+>>>>>>> origin/dev
             userId,
             "USER",
             AuditTargetType.TRANSACTION_RECORD,
             transactionId,
+<<<<<<< HEAD
+            null,
+            cancellationToken);
+
+=======
             new Dictionary<string, string?>
             {
                 ["approvalId"] = approval.ApprovalId.ToString(),
@@ -219,12 +311,17 @@ public class TransactionApprovalsControl
             transactionId,
             new Dictionary<string, string?> { ["status"] = TransactionStatus.REJECTED.ToString() },
             cancellationToken);
+>>>>>>> origin/dev
         return approval;
     }
 }
 
 public sealed record ApproveTransactionRequest(
     Guid ReauthChallengeId,
+<<<<<<< HEAD
+    string Password,
+=======
+>>>>>>> origin/dev
     string AuthenticatorCode,
     string? Remarks);
 

@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using AegisVault.Api.Domain.Controls;
 using AegisVault.Api.Domain.Entities.App;
 using Microsoft.AspNetCore.Authorization;
@@ -9,7 +7,7 @@ namespace AegisVault.Api.Controllers;
 
 [ApiController]
 [Authorize]
-public class TransactionController : ControllerBase
+public class TransactionController : BaseApiController
 {
     private readonly TransactionControl transactionControl;
     private readonly TransactionApprovalsControl approvalsControl;
@@ -28,11 +26,15 @@ public class TransactionController : ControllerBase
         [FromBody] SubmitTransactionRequest request,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
             return Ok(await transactionControl.SubmitTransactionAsync(userId.Value, request, cancellationToken));
+        }
+        catch (RateLimitExceededException ex)
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { error = ex.Message });
         }
         catch (InvalidOperationException ex)
         {
@@ -49,7 +51,7 @@ public class TransactionController : ControllerBase
         Guid transactionId,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -61,19 +63,20 @@ public class TransactionController : ControllerBase
         }
     }
 
-    // FR-5.1
+    // FR-5.1: filter by wallet, date range, status, risk class
     [HttpGet("/api/transactions")]
     public async Task<ActionResult<IReadOnlyList<TransactionResponse>>> GetTransactionHistory(
         [FromQuery] Guid? walletProfileId,
         [FromQuery] DateTimeOffset? fromDate,
         [FromQuery] DateTimeOffset? toDate,
-        [FromQuery] TransactionStatus? riskFilter,
+        [FromQuery] TransactionStatus? statusFilter,
+        [FromQuery] RiskLevel? riskLevel,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
 
-        var query = new TransactionHistoryQuery(walletProfileId, fromDate, toDate, riskFilter);
+        var query = new TransactionHistoryQuery(walletProfileId, fromDate, toDate, statusFilter, riskLevel);
         return Ok(await transactionControl.GetTransactionHistoryAsync(userId.Value, query, cancellationToken));
     }
 
@@ -84,7 +87,7 @@ public class TransactionController : ControllerBase
         [FromBody] ApproveTransactionRequest request,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -106,7 +109,7 @@ public class TransactionController : ControllerBase
         [FromBody] RejectTransactionRequest request,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
+        var userId = GetAuthenticatedUserId();
         if (userId is null) return Unauthorized();
         try
         {
@@ -122,10 +125,4 @@ public class TransactionController : ControllerBase
         }
     }
 
-    private Guid? GetUserId()
-    {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        return Guid.TryParse(claim, out var userId) ? userId : null;
-    }
 }

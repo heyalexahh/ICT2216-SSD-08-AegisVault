@@ -4,7 +4,11 @@ using Xunit;
 
 namespace AegisVault.Tests.Domain.Controls;
 
+<<<<<<< HEAD
+// SFR-6.3: admins can't widen risk-parameter bounds past the platform limits
+=======
 // SFR-6.3 — an admin must not be able to widen risk-parameter bounds past the platform limits, which would disable risk evaluation or let transactions bypass mandatory high-risk re-authentication.
+>>>>>>> origin/dev
 public class UserRiskThresholdsControlSfr63Tests
 {
     private static readonly Guid AdminId = Guid.Parse("22222222-2222-2222-2222-222222222222");

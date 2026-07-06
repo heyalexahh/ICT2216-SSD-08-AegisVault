@@ -14,33 +14,55 @@ namespace AegisVault.Api.Services.App
 {
     public class UserSessionControl
     {
-        private readonly ISessionMapper _sessionMapper;
+        private readonly iSessionMapper _sessionMapper;
         private readonly IConfiguration _configuration;
 
-        public UserSessionControl(ISessionMapper sessionMapper, IConfiguration configuration)
+        public UserSessionControl(iSessionMapper sessionMapper, IConfiguration configuration)
         {
             _sessionMapper = sessionMapper;
             _configuration = configuration;
         }
+
+        // NFSR-3.1: 15-min idle timeout + 12-hour absolute cap
+        private int IdleMinutes => ReadInt("Security:Session:IdleMinutes", 15);
+        private int AbsoluteHours => ReadInt("Security:Session:AbsoluteHours", 12);
+
+        private int ReadInt(string key, int fallback) =>
+            int.TryParse(_configuration[key], out var v) && v > 0 ? v : fallback;
 
         // UML: CreateUserSession()
         public async Task<string> CreateUserSessionAsync(Guid userId, UserRole role, ClientType clientType, IPAddress? ipAddress, string? userAgent)
         {
             var jti = Guid.NewGuid().ToString();
             var issuedAt = DateTimeOffset.UtcNow;
-            var expiresAt = issuedAt.AddHours(2);
+            // DB row expiry is the sliding idle deadline; the JWT itself is valid up to the
+            // absolute cap and every request slides the idle deadline forward (OnTokenValidated).
+            var idleDeadline = issuedAt.AddMinutes(IdleMinutes);
+            var absoluteDeadline = issuedAt.AddHours(AbsoluteHours);
 
+<<<<<<< HEAD
+            var jwt = IssueJwt(userId, role, jti, issuedAt, absoluteDeadline, stage: null);
+            var tokenHash = HashToken(jwt);
+
+            await PersistSessionAsync(userId, jti, tokenHash, clientType, ipAddress, userAgent, issuedAt, idleDeadline);
+=======
             var jwt = IssueJwt(userId, role, jti, issuedAt, expiresAt, stage: null);
             var tokenHash = HashToken(jwt);
 
             await PersistSessionAsync(userId, jti, tokenHash, clientType, ipAddress, userAgent, issuedAt, expiresAt);
+>>>>>>> origin/dev
 
             return jwt;
         }
 
+<<<<<<< HEAD
+        // password-only success mints a 5-min stage=pending JWT. middleware rejects it on
+        // protected routes so it can only be used to finish the TOTP step
+=======
         // Password-only success mints a short-lived JWT with stage=pending. The JWT bearer
         // middleware rejects any token with stage=pending on protected routes, so this can
         // only be used to complete the TOTP step in POST /verify-totp.
+>>>>>>> origin/dev
         public async Task<string> CreatePendingAuthAsync(Guid userId, ClientType clientType, IPAddress? ipAddress, string? userAgent)
         {
             var jti = Guid.NewGuid().ToString();
@@ -55,8 +77,12 @@ namespace AegisVault.Api.Services.App
             return jwt;
         }
 
+<<<<<<< HEAD
+        // returns null on any failure (bad signature, expiry, wrong stage, missing claims). no DB access
+=======
         // Validate a pending-auth JWT and pull out the userId + jti. Returns null on any failure —
         // signature mismatch, expiry, wrong stage, missing claims. Does not touch the DB.
+>>>>>>> origin/dev
         public (Guid userId, string jti)? ValidatePendingToken(string token)
         {
             var signingKey = _configuration["Jwt:SigningKey"]
@@ -92,7 +118,11 @@ namespace AegisVault.Api.Services.App
             }
         }
 
+<<<<<<< HEAD
+        // revoke by jti, used by logout
+=======
         // Revoke by jti (from the JWT sub-claim path — used by logout).
+>>>>>>> origin/dev
         public async Task<bool> RevokeSessionByJwtIdAsync(string jwtId)
         {
             var session = await _sessionMapper.FindByJwtIdAsync(jwtId);
@@ -156,7 +186,7 @@ namespace AegisVault.Api.Services.App
             return new JwtSecurityTokenHandler().WriteToken(token);
         }
 
-        // Hash the JWT before persisting so a stolen DB row alone isn't a usable token.
+        // hash the JWT before persisting so a stolen DB row isn't a usable token
         private static string HashToken(string token)
         {
             using var sha256 = SHA256.Create();

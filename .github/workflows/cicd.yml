@@ -1,4 +1,4 @@
-# AegisVault — CD Deploy  (.github/workflows/cicd.yml)
+# AegisVault - CD Deploy  (.github/workflows/cicd.yml)
 # Build -> Trivy scan -> push to GHCR -> copy compose to server -> pull & up.
 # The SERVER never pulls git. The runner has the code; the server gets images
 # from GHCR and the compose file copied over by SSH.
@@ -12,13 +12,20 @@ name: CD Deploy
 on:
   push:
     branches: [main]
+  # also build + scan on PRs so image CVEs surface before merge; push/deploy stay main-only
+  pull_request:
+    branches: [main]
 
+# Least privilege by default; only the job that pushes images gets packages:write.
+# (Fork PRs are downgraded to a read-only token by GitHub regardless, so PR builds can't push.)
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build-scan-push:
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -35,7 +42,7 @@ jobs:
           echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
           echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -47,13 +54,23 @@ jobs:
           docker build -t "$IMG:${{ steps.vars.outputs.sha }}" -t "$IMG:latest" ${{ matrix.context }}
 
       - name: Install Trivy
-        run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+        run: |
+          # Pull the installer from a fixed commit (v0.72.0), not the `main` branch - if someone
+          # re-points main, that's arbitrary code running on our runner. Download then run as a
+          # separate step so it isn't a curl|bash one-liner either.
+          curl -sfL -o /tmp/install-trivy.sh \
+            https://raw.githubusercontent.com/aquasecurity/trivy/8a32853686209a428179bb3a1688802b25691564/contrib/install.sh
+          sh /tmp/install-trivy.sh -b /usr/local/bin
 
-      - name: Trivy scan ${{ matrix.name }} (report-only)
+      - name: Trivy image scan ${{ matrix.name }} — blocks deploy on fixable High/Critical (FSR-7.2)
         run: |
           IMG=ghcr.io/${{ steps.vars.outputs.owner }}/aegisvault-${{ matrix.name }}:latest
-          trivy image "$IMG" --severity HIGH,CRITICAL \
-            --format sarif --output "trivy-${{ matrix.name }}.sarif" --exit-code 0
+          # human-readable table to the job log so the exact CVE IDs + "Fixed Version" are visible
+          # (doesn't gate - the run below does). --ignore-unfixed: only fixable vulns matter here.
+          trivy image "$IMG" --severity HIGH,CRITICAL --ignore-unfixed --format table
+          # gating run: SARIF artifact + fail on fixable High/Critical
+          trivy image "$IMG" --severity HIGH,CRITICAL --ignore-unfixed \
+            --format sarif --output "trivy-${{ matrix.name }}.sarif" --exit-code 1
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -63,6 +80,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Push ${{ matrix.name }}
+        if: github.event_name == 'push'   # never push images built from a PR
         run: |
           IMG=ghcr.io/${{ steps.vars.outputs.owner }}/aegisvault-${{ matrix.name }}
           docker push "$IMG:${{ steps.vars.outputs.sha }}"
@@ -70,33 +88,98 @@ jobs:
 
   deploy:
     needs: build-scan-push        # waits for all three images
+    if: github.event_name == 'push'   # PRs build + scan only, never deploy
+    permissions:
+      contents: read              # deploy uses SSH/registry secrets, never the GITHUB_TOKEN's package scope
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # Send the prod compose file to the server (this is how it stays in sync —
+      # Send the prod compose file to the server (this is how it stays in sync -
       # no git on the server).
       - name: Copy compose file to server
-        uses: appleboy/scp-action@v1.0.0
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: "docker-compose.prod.yml,database/audit_schema.sql,database/audit_roles.sh"
+          source: "docker-compose.prod.yml,database/audit_schema.sql,database/audit_roles.sh,database/migrations/app/*,database/migrations/audit/*"
           target: "/opt/aegisvault/"
 
-      - name: Pull images and restart stack
-        uses: appleboy/ssh-action@v1.2.0
+      - name: Write .env from GitHub Secrets and deploy
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
+          envs: ORIGIN_SSL_CERT,ORIGIN_SSL_KEY,GHCR_TOKEN,GHCR_USER
+          # every secret is passed as an env var to the SSH session, never written
+          # to disk on the runner — only on the server inside /opt/aegisvault/.env
+          envs: GHCR_OWNER,GHCR_USER,GHCR_TOKEN,APP_DB_PASSWORD,AUDIT_OWNER_PASSWORD,AUDIT_WRITER_PASSWORD,AUDIT_READER_PASSWORD,JWT_SIGNING_KEY,CRYPTO_MASTER_KEY_BASE64,AUDIT_SIGNING_KEY_ID,AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED,AUDIT_SIGNING_PUBLIC_KEY_BASE64,CORS_ALLOWED_ORIGINS,APP_BASE_URL,SMTP_HOST,SMTP_PORT,SMTP_USERNAME,SMTP_PASSWORD,SMTP_FROM_ADDRESS,SMTP_FROM_NAME,ETHERSCAN_API_KEY
           script: |
             set -e
             cd /opt/aegisvault
             mv -f docker-compose.prod.yml docker-compose.yml
-            echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u ${{ secrets.GHCR_USER }} --password-stdin
+
+            # Write Cloudflare Origin cert for nginx TLS termination (FSR-1.1)
+            mkdir -p nginx/certs
+            echo "${ORIGIN_SSL_CERT}" > nginx/certs/origin.crt
+            echo "${ORIGIN_SSL_KEY}" > nginx/certs/origin.key
+            chmod 600 nginx/certs/origin.key
+            # GSR-3.1: .env is written fresh from GitHub Secrets on every deploy.
+            # No stale file on the server — secrets rotate by updating the GitHub
+            # repo secret, then the next deploy picks it up automatically.
+            cat > .env << EOF
+            GHCR_OWNER=${GHCR_OWNER}
+            APP_DB_PASSWORD=${APP_DB_PASSWORD}
+            AUDIT_OWNER_PASSWORD=${AUDIT_OWNER_PASSWORD}
+            AUDIT_WRITER_PASSWORD=${AUDIT_WRITER_PASSWORD}
+            AUDIT_READER_PASSWORD=${AUDIT_READER_PASSWORD}
+            JWT_SIGNING_KEY=${JWT_SIGNING_KEY}
+            CRYPTO_MASTER_KEY_BASE64=${CRYPTO_MASTER_KEY_BASE64}
+            AUDIT_SIGNING_KEY_ID=${AUDIT_SIGNING_KEY_ID}
+            AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED=${AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED}
+            AUDIT_SIGNING_PUBLIC_KEY_BASE64=${AUDIT_SIGNING_PUBLIC_KEY_BASE64}
+            CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS}
+            APP_BASE_URL=${APP_BASE_URL}
+            SMTP_HOST=${SMTP_HOST}
+            SMTP_PORT=${SMTP_PORT}
+            SMTP_USERNAME=${SMTP_USERNAME}
+            SMTP_PASSWORD=${SMTP_PASSWORD}
+            SMTP_FROM_ADDRESS=${SMTP_FROM_ADDRESS}
+            SMTP_FROM_NAME=${SMTP_FROM_NAME}
+            ETHERSCAN_API_KEY=${ETHERSCAN_API_KEY}
+            EOF
+            chmod 600 .env
+
+            echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
             docker compose pull
             docker compose up -d
             docker image prune -f
             docker logout ghcr.io
+        env:
+          ORIGIN_SSL_CERT: ${{ secrets.ORIGIN_SSL_CERT }}
+          ORIGIN_SSL_KEY: ${{ secrets.ORIGIN_SSL_KEY }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: ${{ secrets.GHCR_USER }}
+          GHCR_OWNER: ${{ secrets.GHCR_OWNER }}
+          GHCR_USER: ${{ secrets.GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          APP_DB_PASSWORD: ${{ secrets.APP_DB_PASSWORD }}
+          AUDIT_OWNER_PASSWORD: ${{ secrets.AUDIT_OWNER_PASSWORD }}
+          AUDIT_WRITER_PASSWORD: ${{ secrets.AUDIT_WRITER_PASSWORD }}
+          AUDIT_READER_PASSWORD: ${{ secrets.AUDIT_READER_PASSWORD }}
+          JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
+          CRYPTO_MASTER_KEY_BASE64: ${{ secrets.CRYPTO_MASTER_KEY_BASE64 }}
+          AUDIT_SIGNING_KEY_ID: ${{ secrets.AUDIT_SIGNING_KEY_ID }}
+          AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED: ${{ secrets.AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED }}
+          AUDIT_SIGNING_PUBLIC_KEY_BASE64: ${{ secrets.AUDIT_SIGNING_PUBLIC_KEY_BASE64 }}
+          CORS_ALLOWED_ORIGINS: ${{ secrets.CORS_ALLOWED_ORIGINS }}
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM_ADDRESS: ${{ secrets.SMTP_FROM_ADDRESS }}
+          SMTP_FROM_NAME: ${{ secrets.SMTP_FROM_NAME }}
+          ETHERSCAN_API_KEY: ${{ secrets.ETHERSCAN_API_KEY }}

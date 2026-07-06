@@ -3,8 +3,8 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Tests.Fakes;
 
-// Minimal in-memory IUserRiskThresholdMapper. The SFR-6.3 tests drive system-parameter updates as the dev admin, so only EnsureUserAccountAsync needs to do anything meaningful.
-public class FakeUserRiskThresholdMapper : IUserRiskThresholdMapper
+// minimal in-memory mapper, only EnsureUserAccountAsync matters for the SFR-6.3 tests
+public class FakeUserRiskThresholdMapper : iUserRiskThresholdMapper
 {
     public Task<bool> UserExistsAsync(Guid userId, CancellationToken cancellationToken) => Task.FromResult(true);
 

@@ -1,6 +1,10 @@
 using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Entities.App;
+using AegisVault.Api.Domain.Interfaces;
+using AuditEventType = AegisVault.Api.Domain.Entities.Audit.AuditEventType;
+using AuditSeverity = AegisVault.Api.Domain.Entities.Audit.AuditSeverity;
+using AuditTargetType = AegisVault.Api.Domain.Entities.Audit.AuditTargetType;
 
 namespace AegisVault.Api.Domain.Controls;
 
@@ -14,6 +18,10 @@ public class UserRiskThresholdsControl
     private readonly iUserRiskThresholdReadMapper userRiskThresholdReadMapper;
     private readonly iUserRiskThresholdWriteMapper userRiskThresholdWriteMapper;
     private readonly SystemRiskParametersControl systemRiskParametersControl;
+<<<<<<< HEAD
+
+=======
+>>>>>>> origin/dev
     private readonly AuditLogControl? auditLogControl;
 
     public UserRiskThresholdsControl(
@@ -84,10 +92,19 @@ public class UserRiskThresholdsControl
 
             ValidateParameterValue(parameter, update.ThresholdValue);
             await userRiskThresholdWriteMapper.UpsertAsync(userId, parameter.ParameterId, update.ThresholdValue, now, cancellationToken);
+<<<<<<< HEAD
+
+            // FR-7.1: user threshold changes get audited
+            await auditLogControl.AppendSafeAsync(
+                AuditEventType.RISK_PARAMETER_UPDATED,
+                AuditSeverity.LOW,
+                $"User risk threshold {parameter.ParameterCode} updated.",
+=======
             await auditLogControl.AppendSafeAsync(
                 AuditEventType.RISK_PARAMETER_UPDATED,
                 AuditSeverity.MEDIUM,
                 "User risk threshold updated.",
+>>>>>>> origin/dev
                 userId,
                 "USER",
                 AuditTargetType.RISK_PARAMETER,
@@ -95,7 +112,11 @@ public class UserRiskThresholdsControl
                 new Dictionary<string, string?>
                 {
                     ["parameterCode"] = parameter.ParameterCode,
+<<<<<<< HEAD
+                    ["thresholdValue"] = update.ThresholdValue,
+=======
                     ["scope"] = "USER_THRESHOLD",
+>>>>>>> origin/dev
                 },
                 cancellationToken);
         }
@@ -104,21 +125,26 @@ public class UserRiskThresholdsControl
         return await GetUserThresholdsAsync(userId, cancellationToken);
     }
 
+    // Only seed the placeholder dev accounts when running locally — prod should never
+    // have these well-known UUIDs lying around in the user table.
+    private static bool IsDevelopment =>
+        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase);
+
     private async Task EnsureUserExistsAsync(Guid userId, CancellationToken cancellationToken)
     {
-        if (userId == DevUserId)
+        if (IsDevelopment && userId == DevUserId)
         {
             await userRiskThresholdWriteMapper.EnsureUserAccountAsync(userId, "dev-user-11111111@aegis.local", "Standard User", UserRole.USER, cancellationToken);
             return;
         }
 
-        if (userId == DevAdminUserId)
+        if (IsDevelopment && userId == DevAdminUserId)
         {
             await userRiskThresholdWriteMapper.EnsureUserAccountAsync(userId, "dev-admin-22222222@aegis.local", "Admin", UserRole.ADMINISTRATOR, cancellationToken);
             return;
         }
 
-        if (userId == DevAuditorUserId)
+        if (IsDevelopment && userId == DevAuditorUserId)
         {
             await userRiskThresholdWriteMapper.EnsureUserAccountAsync(userId, "dev-auditor-33333333@aegis.local", "Auditor", UserRole.AUDITOR, cancellationToken);
             return;

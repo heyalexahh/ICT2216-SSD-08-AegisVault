@@ -3,9 +3,14 @@ using AegisVault.Api.Data.UnitOfWork;
 using AegisVault.Api.Domain.Entities.Audit;
 using Microsoft.EntityFrameworkCore;
 
+using AegisVault.Api.Data.Interfaces.Audit;
+using AegisVault.Api.Data.UnitOfWork;
+using AegisVault.Api.Domain.Entities.Audit;
+using Microsoft.EntityFrameworkCore;
+
 namespace AegisVault.Api.Data.Mappers.Audit;
 
-public class AuditLogMapper : IAuditLogMapper
+public class AuditLogMapper : iAuditLogMapper
 {
     private const long AuditAppendLockKey = 0x0A_E6_15_00_07;
     private readonly AuditDbContext db;
@@ -135,6 +140,13 @@ public class AuditLogMapper : IAuditLogMapper
     {
         db.AuditLogs.Add(auditLog);
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<int> AssignAnchorAsync(long firstSequenceNo, long lastSequenceNo, Guid anchorId, CancellationToken cancellationToken)
+    {
+        return await db.AuditLogs
+            .Where(log => log.SequenceNo >= firstSequenceNo && log.SequenceNo <= lastSequenceNo && log.AnchorId == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(log => log.AnchorId, anchorId), cancellationToken);
     }
 
     public async Task<AuditLog> AppendWithLockAsync(Func<AuditLog?, AuditLog> createAuditLog, CancellationToken cancellationToken)

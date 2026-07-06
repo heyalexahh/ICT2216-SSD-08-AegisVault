@@ -1,4 +1,4 @@
-# AegisVault — LOCAL dev stack. Mirrors prod topology 1:1 (same subnet, static
+# AegisVault - LOCAL dev stack. Mirrors prod topology 1:1 (same subnet, static
 # IPs, restart policy). ONLY difference vs prod: builds from source instead of
 # pulling GHCR images.  Run:  docker compose up --build   -> http://localhost:8080
 name: aegisvault
@@ -8,7 +8,7 @@ services:
     build: ./nginx
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "8080:443"
     networks:
       aegis:
         ipv4_address: 10.88.10.1
@@ -47,11 +47,58 @@ services:
       aegis:
         ipv4_address: 10.88.10.3
     depends_on:
-      db-app:   { condition: service_healthy }
+      db-app:       { condition: service_healthy }
+      db-audit:     { condition: service_healthy }
+      migrate-app:   { condition: service_completed_successfully }
+      migrate-audit: { condition: service_completed_successfully }
+
+  # Flyway runs the SQL migrations before the backend comes up. The initdb schema is the V1 baseline
+  # (baselineOnMigrate); V2 onward is Flyway's. Connects as the schema owner (needs DDL rights),
+  # never as audit_writer, which is append-only on purpose.
+  migrate-app:
+    image: flyway/flyway:11-alpine@sha256:df06535dfd6559ae5f0628c4761013dfa4ea6a30cf6e34294931d8091f55a18f
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db-app:5432/aegisvault
+      FLYWAY_USER: aegis
+      FLYWAY_PASSWORD: ${APP_DB_PASSWORD:-devpassword}
+      FLYWAY_SCHEMAS: users
+      FLYWAY_DEFAULT_SCHEMA: users
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_BASELINE_ON_MIGRATE: "true"
+      FLYWAY_BASELINE_VERSION: "1"
+      FLYWAY_CONNECT_RETRIES: "30"
+    volumes:
+      - ./database/migrations/app:/flyway/sql:ro
+    networks:
+      aegis:
+        ipv4_address: 10.88.10.7
+    depends_on:
+      db-app: { condition: service_healthy }
+
+  migrate-audit:
+    image: flyway/flyway:11-alpine@sha256:df06535dfd6559ae5f0628c4761013dfa4ea6a30cf6e34294931d8091f55a18f
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db-audit:5432/aegisvault_audit
+      FLYWAY_USER: audit_owner
+      FLYWAY_PASSWORD: ${AUDIT_OWNER_PASSWORD:-${AUDIT_DB_PASSWORD:-devauditownerpassword}}
+      FLYWAY_SCHEMAS: audit
+      FLYWAY_DEFAULT_SCHEMA: audit
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_BASELINE_ON_MIGRATE: "true"
+      FLYWAY_BASELINE_VERSION: "1"
+      FLYWAY_CONNECT_RETRIES: "30"
+    volumes:
+      - ./database/migrations/audit:/flyway/sql:ro
+    networks:
+      aegis:
+        ipv4_address: 10.88.10.8
+    depends_on:
       db-audit: { condition: service_healthy }
 
   db-app:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:1b1689b20d16a014a3d195653381cf2caa75a41a92d93b255a9d6ea29fd353aa
     restart: unless-stopped
     environment:
       POSTGRES_USER: aegis
@@ -71,7 +118,7 @@ services:
       retries: 20
 
   db-audit:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:1b1689b20d16a014a3d195653381cf2caa75a41a92d93b255a9d6ea29fd353aa
     restart: unless-stopped
     environment:
       POSTGRES_USER: audit_owner
@@ -95,9 +142,9 @@ services:
 
   # DEV-ONLY DB GUI. Open http://localhost:8081
   #   System: PostgreSQL | Server: db-app (or db-audit) | User/Pass: from .env
-  # NOT in docker-compose.prod.yml on purpose — extra surface, no place in prod.
+  # NOT in docker-compose.prod.yml on purpose - extra surface, no place in prod.
   adminer:
-    image: adminer:latest
+    image: adminer:latest@sha256:983261ecc40a4aaf11e25aeda8ef821f5a43a9f024b3967c81cbcc0e6ce43ba3
     restart: unless-stopped
     ports:
       - "8081:8080"

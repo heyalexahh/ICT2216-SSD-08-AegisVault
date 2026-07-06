@@ -1,3 +1,8 @@
+<<<<<<< HEAD
+import { auditEvents, notifications, recipients, transactions, wallets } from "../mocks/appFixtures";
+import { apiFileRequest, apiRequest } from "./apiClient";
+import { NotificationCategory, RiskLevel, SeverityLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
+=======
 import { auditEvents, backupCodes, notifications, recipients, transactions, wallets } from "../mocks/appFixtures";
 import { apiFileRequest, apiRequest } from "./apiClient";
 import { RiskLevel, type AppNotification, type AuditEvent, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../types/domain";
@@ -6,9 +11,9 @@ function assertMockMode() {
   // Real endpoints for wallet/transaction/notification/audit data aren't wired yet, so mocks
   // stay active in every build. Restore a VITE_USE_MOCK_API gate once real services exist.
 }
+>>>>>>> origin/dev
 
 function delay<T>(value: T, ms = 70): Promise<T> {
-  assertMockMode();
   return new Promise((resolve) => window.setTimeout(() => resolve(structuredClone(value)), ms));
 }
 
@@ -66,8 +71,7 @@ export const userDashboardService = {
   },
 };
 
-// Under Vitest (MODE === "test") keep returning mock fixtures so the skeleton
-// route tests stay hermetic; on the dev server and in production hit the real API.
+// vitest keeps using fixtures so tests stay offline, dev/prod hit the real API
 const isTestEnv = import.meta.env.MODE === "test";
 
 interface WalletProfileApi {
@@ -188,8 +192,12 @@ function isCurrentMonthTransaction(transaction: TransactionRecord): boolean {
   return parsed.getFullYear() === now.getFullYear() && parsed.getMonth() === now.getMonth();
 }
 
+<<<<<<< HEAD
+// metadata is jsonb, descriptions live in {"note": "..."} so unwrap for display
+=======
 // wallet_profiles.metadata is a jsonb column, so free-text descriptions are
 // stored as {"note": "..."}. Unwrap it back to plain text for display.
+>>>>>>> origin/dev
 function walletDescription(metadata: string | null): string | undefined {
   if (!metadata) return undefined;
   try {
@@ -225,15 +233,10 @@ function toTrustedRecipient(recipient: TrustedRecipientApi): TrustedRecipient {
   };
 }
 
-// Identity comes from the authenticated user (useAuth().user.id) passed in by
-// the caller — no hardcoded user. Once real auth issues a JWT, the backend can
-// derive the user from the token and the userId argument can be dropped.
 export const walletService = {
   getWallets(): Promise<WalletProfile[]> {
     if (isTestEnv) return delay(wallets);
-    // Include deactivated wallets so the UI can show them (greyed/badged). Deactivation is a
-    // soft delete — the wallet stays visible and its history stays reachable; only active-only
-    // actions (import, re-verify) are blocked. Status filtering happens client-side.
+    // deactivation is a soft delete, keep inactive wallets visible and filter client-side
     return apiRequest<WalletProfileApi[]>("/api/wallets?includeInactive=true").then((rows) => rows.map(toWalletProfile));
   },
   getWallet(walletId: string): Promise<WalletProfile> {
@@ -294,6 +297,10 @@ export const recipientService = {
   },
 };
 
+<<<<<<< HEAD
+// GET endpoints always return riskLevel/riskScore as null (only the submit response has them),
+// so risk is derived from transactionStatus below
+=======
 // Real backend shape from TransactionController (POST/GET /api/transactions,
 // GET /api/transactions/{id}). Two known gaps vs. the UI's TransactionRecord shape:
 //   - no recipient-address field on the backend entity yet, so `recipient` can't be
@@ -301,6 +308,7 @@ export const recipientService = {
 //   - riskLevel/riskScore only come back non-null on the response from the initial
 //     submit call; GET endpoints always return them as null, so `risk` below is
 //     derived from transactionStatus instead, which the backend does keep current
+>>>>>>> origin/dev
 interface TransactionApi {
   transactionId: string;
   walletProfileId: string;
@@ -330,10 +338,26 @@ export interface SubmitTransactionResult {
 
 export interface ApproveTransactionInput {
   reauthChallengeId: string;
+<<<<<<< HEAD
+  // FR-4.4: high-risk approval needs password + TOTP
+  password: string;
+=======
+>>>>>>> origin/dev
   authenticatorCode: string;
   remarks?: string;
 }
 
+<<<<<<< HEAD
+// FR-5.1: filters are applied server-side
+export interface TransactionHistoryFilters {
+  walletProfileId?: string;
+  fromDate?: string; // ISO 8601
+  toDate?: string; // ISO 8601
+  riskLevel?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+}
+
+=======
+>>>>>>> origin/dev
 export interface RejectTransactionInput {
   reauthChallengeId: string;
   remarks?: string;
@@ -358,21 +382,41 @@ function toTransactionRecord(tx: TransactionApi): TransactionRecord {
   return {
     id: tx.transactionId,
     date: tx.transactionTimestamp ? formatDate(tx.transactionTimestamp) : "—",
+<<<<<<< HEAD
+    wallet: tx.walletProfileId, // TODO resolve to a wallet label later
+=======
     wallet: tx.walletProfileId, // TODO: resolve to a wallet label via walletService.getWallets() once cross-referenced lookups are wired
+>>>>>>> origin/dev
     recipient: tx.recipientAddress ? maskAddress(tx.recipientAddress) : "—",
     amount: tx.amount.toLocaleString(),
     network: networkLabel(tx.networkType),
     risk: riskFromTransaction(tx),
     approvalStatus: approvalStatusFromStatus(tx.transactionStatus),
+<<<<<<< HEAD
+    source: "Manual", // backend doesn't expose sourceType yet
+=======
     source: "Manual", // backend doesn't expose sourceType (MANUAL/IMPORTED) in this DTO yet
+>>>>>>> origin/dev
     hash: tx.transactionHash ?? "—",
   };
 }
 
 export const transactionService = {
+<<<<<<< HEAD
+  getTransactions(filters?: TransactionHistoryFilters): Promise<TransactionRecord[]> {
+    if (isTestEnv) return delay(transactions);
+    const params = new URLSearchParams();
+    if (filters?.walletProfileId) params.set("walletProfileId", filters.walletProfileId);
+    if (filters?.fromDate) params.set("fromDate", filters.fromDate);
+    if (filters?.toDate) params.set("toDate", filters.toDate);
+    if (filters?.riskLevel) params.set("riskLevel", filters.riskLevel);
+    const suffix = params.size > 0 ? `?${params.toString()}` : "";
+    return apiRequest<TransactionApi[]>(`/api/transactions${suffix}`).then((rows) => rows.map(toTransactionRecord));
+=======
   getTransactions(): Promise<TransactionRecord[]> {
     if (isTestEnv) return delay(transactions);
     return apiRequest<TransactionApi[]>("/api/transactions").then((rows) => rows.map(toTransactionRecord));
+>>>>>>> origin/dev
   },
   getTransaction(transactionId: string): Promise<TransactionRecord> {
     if (isTestEnv) return delay(transactions.find((tx) => tx.id === transactionId) ?? transactions[0]);
@@ -399,8 +443,12 @@ export const transactionService = {
       body: input,
     });
   },
+<<<<<<< HEAD
+  // unused for now, risk-evaluation UI is out of scope
+=======
   // NOTE: left in place since risk-evaluation UI is intentionally out of scope
   // for this pass (see SubmitTransactionPage) — nothing currently calls this.
+>>>>>>> origin/dev
   evaluate: () => delay({ risk: RiskLevel.High, score: 86, rules: ["Untrusted recipient", "Amount exceeds high-risk threshold"], explanation: "This record needs explicit re-authentication before approval." }),
 };
 
@@ -439,15 +487,67 @@ export const userRiskSettingsService = {
   },
 };
 
+// FR-5.2: in-app notifications from /api/notifications
+interface NotificationApi {
+  notificationId: string;
+  eventType: string;
+  channel: "WEB" | "EMAIL";
+  title: string | null;
+  message: string | null;
+  deliveryStatus: string;
+  createdAt: string;
+  readAt: string | null;
+}
+
+function notificationCategory(eventType: string): NotificationCategory {
+  if (eventType.includes("TRANSACTION") || eventType.includes("HIGH_RISK")) return NotificationCategory.Transactions;
+  if (eventType.includes("RECIPIENT") || eventType.includes("WALLET")) return NotificationCategory.WalletRecipients;
+  if (eventType.includes("LOGIN") || eventType.includes("PASSWORD") || eventType.includes("TOTP") || eventType.includes("RECOVERY")) return NotificationCategory.AccountSecurity;
+  return NotificationCategory.System;
+}
+
+function notificationSeverity(eventType: string): SeverityLevel {
+  if (eventType.includes("HIGH_RISK") || eventType.includes("RECOVERY")) return SeverityLevel.Critical;
+  if (eventType.includes("LOGIN_FAILURE") || eventType.includes("TOTP") || eventType.includes("PASSWORD")) return SeverityLevel.High;
+  return SeverityLevel.Low;
+}
+
+function toAppNotification(item: NotificationApi): AppNotification {
+  return {
+    id: item.notificationId,
+    category: notificationCategory(item.eventType),
+    title: item.title ?? item.eventType,
+    message: item.message ?? "",
+    severity: notificationSeverity(item.eventType),
+    timestamp: new Date(item.createdAt).toLocaleString(),
+    unread: item.readAt === null,
+  };
+}
+
 export const notificationService = {
-  getNotifications: (): Promise<AppNotification[]> => delay(mutableNotifications),
-  markRead: (id: string) => {
-    mutableNotifications = mutableNotifications.map((item) => item.id === id ? { ...item, unread: false } : item);
-    return delay(undefined);
+  getNotifications(): Promise<AppNotification[]> {
+    if (isTestEnv) return delay(mutableNotifications);
+    // only show WEB-channel rows, EMAIL rows are just the delivery ledger
+    return apiRequest<NotificationApi[]>("/api/notifications?pageSize=50")
+      .then((rows) => rows.filter((row) => row.channel === "WEB").map(toAppNotification));
   },
-  markAllRead: () => {
-    mutableNotifications = mutableNotifications.map((item) => ({ ...item, unread: false }));
-    return delay(undefined);
+  getUnreadCount(): Promise<number> {
+    if (isTestEnv) return delay(mutableNotifications.filter((item) => item.unread).length);
+    return apiRequest<{ unreadCount: number }>("/api/notifications/unread-count").then((r) => r.unreadCount);
+  },
+  markRead(id: string): Promise<void> {
+    if (isTestEnv) {
+      mutableNotifications = mutableNotifications.map((item) => item.id === id ? { ...item, unread: false } : item);
+      return delay(undefined);
+    }
+    return apiRequest<void>(`/api/notifications/${id}/read`, { method: "POST" });
+  },
+  async markAllRead(ids?: string[]): Promise<void> {
+    if (isTestEnv) {
+      mutableNotifications = mutableNotifications.map((item) => ({ ...item, unread: false }));
+      return delay(undefined);
+    }
+    await Promise.all((ids ?? []).map((id) => apiRequest<void>(`/api/notifications/${id}/read`, { method: "POST" })));
   },
 };
 
@@ -744,6 +844,9 @@ export const auditService = {
   },
 };
 
+<<<<<<< HEAD
+=======
 export const authSkeletonService = {
   getBackupCodes: () => delay(backupCodes),
 };
+>>>>>>> origin/dev

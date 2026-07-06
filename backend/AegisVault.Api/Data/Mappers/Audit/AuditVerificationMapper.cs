@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AegisVault.Api.Data.Mappers.Audit;
 
+<<<<<<< HEAD
+public class AuditVerificationMapper : iAuditVerificationMapper
+=======
 public class AuditVerificationMapper : IAuditVerificationMapper
+>>>>>>> origin/dev
 {
     private readonly AuditDbContext db;
 

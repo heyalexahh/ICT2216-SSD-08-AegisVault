@@ -4,7 +4,11 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Api.Data.Mappers.App;
 
+<<<<<<< HEAD
+public class TransactionApprovalMapper : iTransactionApprovalMapper
+=======
 public class TransactionApprovalMapper : ITransactionApprovalMapper
+>>>>>>> origin/dev
 {
     private readonly AppDbContext db;
 

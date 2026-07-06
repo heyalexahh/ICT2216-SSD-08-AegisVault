@@ -3,8 +3,13 @@ using AegisVault.Api.Domain.Entities.App;
 
 namespace AegisVault.Tests.Fakes;
 
+<<<<<<< HEAD
+// In-memory iUserCredentialMapper. Tests seed a credential row then assert on LockedUntil / FailedLoginCount after unlock.
+public class FakeUserCredentialMapper : iUserCredentialMapper
+=======
 // In-memory IUserCredentialMapper. Tests seed a credential row then assert on LockedUntil / FailedLoginCount after unlock.
 public class FakeUserCredentialMapper : IUserCredentialMapper
+>>>>>>> origin/dev
 {
     private readonly Dictionary<Guid, UserCredentials> _store = new();
 

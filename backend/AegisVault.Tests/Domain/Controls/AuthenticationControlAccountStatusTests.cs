@@ -6,7 +6,12 @@ using Xunit;
 
 namespace AegisVault.Tests.Domain.Controls;
 
+<<<<<<< HEAD
+// FR-6.2, SFR-1.6, SFR-1.16: disabled/locked accounts can't log in, and the error
+// has to look exactly like a wrong password
+=======
 // A disabled or admin-locked account must not be able to log in, even with valid credentials, and the rejection must be indistinguishable from a wrong password (FR-6.2, SFR-1.6, SFR-1.16).
+>>>>>>> origin/dev
 public class AuthenticationControlAccountStatusTests
 {
     private const string Password = "CorrectHorseBattery1!";

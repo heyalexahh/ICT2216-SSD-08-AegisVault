@@ -2,8 +2,13 @@ using AegisVault.Api.Data.Interfaces.App;
 
 namespace AegisVault.Tests.Fakes;
 
+<<<<<<< HEAD
+// in-memory params mapper, seeds defaults on first use and lets UpdateAsync overwrite them
+public class FakeSystemRiskParametersMapper : iSystemRiskParametersMapper
+=======
 // In-memory ISystemRiskParametersMapper. EnsureDefaultsAsync seeds rows on first use and UpdateAsync overwrites them, enough to drive UserRiskThresholdsControl's validation.
 public class FakeSystemRiskParametersMapper : ISystemRiskParametersMapper
+>>>>>>> origin/dev
 {
     private readonly Dictionary<string, SystemRiskParameterRow> _rows = new(StringComparer.OrdinalIgnoreCase);
 

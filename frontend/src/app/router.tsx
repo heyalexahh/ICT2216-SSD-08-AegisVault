@@ -31,7 +31,6 @@ import {
   UserRiskSettingsPage,
   UserSecuritySettingsPage,
   WalletDetailsPage,
-  WalletFormPage,
   WalletProfilesPage,
 } from "../features/user/pages/UserPages";
 import {
@@ -74,7 +73,6 @@ export function AppRoutes() {
           <Route element={<AppShell role={Role.User} />}>
             <Route path="/app/dashboard" element={<UserDashboardPage />} />
             <Route path="/app/wallets" element={<WalletProfilesPage />} />
-            <Route path="/app/wallets/new" element={<WalletFormPage />} />
             <Route path="/app/wallets/:walletId" element={<WalletDetailsPage />} />
             <Route path="/app/recipients" element={<RecipientsPage />} />
             <Route path="/app/transactions/submit" element={<SubmitTransactionPage />} />

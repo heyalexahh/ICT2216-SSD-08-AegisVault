@@ -19,19 +19,35 @@ public sealed class AuditExportControl
 
     private readonly AuditDbContext db;
     private readonly AuditLogControl auditLogControl;
+<<<<<<< HEAD
+    private readonly iAuditHashingService hashing;
+    private readonly iAuditSigningService signing;
+    private readonly int _exportsPerHour;
+=======
     private readonly IAuditHashingService hashing;
     private readonly IAuditSigningService signing;
+>>>>>>> origin/dev
 
     public AuditExportControl(
         AuditDbContext db,
         AuditLogControl auditLogControl,
+<<<<<<< HEAD
+        iAuditHashingService hashing,
+        iAuditSigningService signing,
+        IConfiguration? configuration = null)
+=======
         IAuditHashingService hashing,
         IAuditSigningService signing)
+>>>>>>> origin/dev
     {
         this.db = db;
         this.auditLogControl = auditLogControl;
         this.hashing = hashing;
         this.signing = signing;
+<<<<<<< HEAD
+        _exportsPerHour = int.TryParse(configuration?["Audit:ExportsPerHour"], out var n) && n > 0 ? n : 10;
+=======
+>>>>>>> origin/dev
     }
 
     public async Task<AuditExportPreviewDto> PreviewAsync(AuditExportRequest request, CancellationToken cancellationToken)
@@ -55,6 +71,19 @@ public sealed class AuditExportControl
         Validate(request);
         var filter = Normalize(request);
         var requestedAt = DateTimeOffset.UtcNow;
+<<<<<<< HEAD
+
+        // SFR-7.8: rate-limit exports per auditor so bulk extraction is bounded and detectable
+        var since = requestedAt.AddHours(-1);
+        var recentExports = await db.AuditExports.AsNoTracking()
+            .CountAsync(e => e.ExportedByAuditorId == auditorId && e.ExportTime >= since, cancellationToken);
+        if (recentExports >= _exportsPerHour)
+        {
+            throw new InvalidOperationException("Export rate limit reached. Try again later.");
+        }
+
+=======
+>>>>>>> origin/dev
         var exportId = Guid.NewGuid();
 
         await auditLogControl.AppendAsync(new AuditEventRequest(
@@ -152,7 +181,16 @@ public sealed class AuditExportControl
         }
 
         var filter = DeserializeFilter(export.FilterJson);
+<<<<<<< HEAD
+        // clamp regeneration to the sequence range recorded at creation. rows are INSERT-only,
+        // so the download stays byte-identical to what was hashed even after newer rows match the filter
+        var logQuery = BuildLogQuery(filter);
+        if (export.FirstSequenceNo is not null) logQuery = logQuery.Where(log => log.SequenceNo >= export.FirstSequenceNo);
+        if (export.LastSequenceNo is not null) logQuery = logQuery.Where(log => log.SequenceNo <= export.LastSequenceNo);
+        var logs = await logQuery.OrderBy(log => log.SequenceNo).ToListAsync(cancellationToken);
+=======
         var logs = await BuildLogQuery(filter).OrderBy(log => log.SequenceNo).ToListAsync(cancellationToken);
+>>>>>>> origin/dev
         var anchors = await GetAnchorsForLogsAsync(logs, cancellationToken);
         var package = BuildPackage(export.ExportId, export.ExportedByAuditorId, export.ExportTime, filter, export.FilterHash ?? "", logs, anchors, export.ExpiresAt ?? export.ExportTime, export.ExportFileHash, export.ExportSignature);
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(package, JsonOptions));

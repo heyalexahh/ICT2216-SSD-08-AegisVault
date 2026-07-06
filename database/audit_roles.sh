@@ -44,6 +44,8 @@ GRANT SELECT ON audit.audit_export TO audit_writer;
 GRANT SELECT ON audit.audit_verification TO audit_writer;
 GRANT SELECT ON audit.audit_log_reviews TO audit_writer;
 GRANT INSERT ON audit.audit_log TO audit_writer;
+-- FSR-6.5: anchoring links covered rows by setting only anchor_id; content columns stay immutable (SFR-7.1)
+GRANT UPDATE (anchor_id) ON audit.audit_log TO audit_writer;
 GRANT INSERT ON audit.audit_anchor TO audit_writer;
 GRANT INSERT, UPDATE ON audit.audit_export TO audit_writer;
 GRANT INSERT ON audit.audit_verification TO audit_writer;

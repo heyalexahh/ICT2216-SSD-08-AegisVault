@@ -27,8 +27,12 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const result = await beginPasswordLogin(email, password);
+<<<<<<< HEAD
+      // force TOTP setup if not enrolled, no full session exists until /verify-totp
+=======
       // Every successful password step lands here. If TOTP isn't enrolled yet, force setup;
       // otherwise send them to the code-entry page. No full session exists until /verify-totp.
+>>>>>>> origin/dev
       navigate(result.mustCompleteSetup ? "/register/2fa" : "/login/2fa", { replace: true });
     } catch (err) {
       const message = err instanceof ApiError ? err.message : "Unable to sign in with the provided credentials.";

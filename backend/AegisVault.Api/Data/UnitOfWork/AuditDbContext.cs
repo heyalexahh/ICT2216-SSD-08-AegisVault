@@ -20,10 +20,15 @@ public class AuditDbContext : DbContext
     {
         modelBuilder.HasDefaultSchema("audit");
 
+<<<<<<< HEAD
+        // has to be the generic HasPostgresEnum<T>, the string-label overload leaves the
+        // CLR enums unmapped and breaks reads/writes on these columns
+=======
         // Generic HasPostgresEnum<T> binds the CLR enum to the PG enum type (labels come from
         // the [PgName] attributes), matching the MapEnum registrations in Program.cs. The raw
         // string-label overload only declares the type for migrations and leaves the CLR enums
         // unmapped, which breaks reads (int cast) and writes (text parameter) on these columns.
+>>>>>>> origin/dev
         modelBuilder.HasPostgresEnum<AuditEventType>("audit", "event_type");
         modelBuilder.HasPostgresEnum<AuditSeverity>("audit", "severity");
         modelBuilder.HasPostgresEnum<AuditTargetType>("audit", "target_type");
@@ -88,9 +93,14 @@ public class AuditDbContext : DbContext
             entity.Property(log => log.ActorId).HasColumnName("actor_id");
             entity.Property(log => log.ActorRole).HasColumnName("actor_role").HasMaxLength(50);
             entity.Property(log => log.EventSummary).HasColumnName("event_description").HasMaxLength(500);
+<<<<<<< HEAD
+            // no HasColumnType/HasConversion on enum columns, explicit overrides
+            // broke reads and writes here before (42804)
+=======
             // Enum columns get no HasColumnType/HasConversion: like AppDbContext, the store
             // type resolves through the HasPostgresEnum<T> model mapping. Explicit overrides
             // here previously broke both reads (int cast) and writes (text parameter, 42804).
+>>>>>>> origin/dev
             entity.Property(log => log.EventType).HasColumnName("event_type");
             entity.Property(log => log.Severity).HasColumnName("severity");
             entity.Property(log => log.TargetType).HasColumnName("target_type");
