@@ -1,10 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   Bell,
   CheckCheck,
   CircleHelp,
   CircleAlert,
-  Eye,
   Grid2X2,
   Lock,
   LogOut,
@@ -23,7 +22,8 @@ import {
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { PageTransition } from "../common/Motion";
 import { useAuth } from "../../state/useAuth";
-import { Role } from "../../types/domain";
+import { notificationService } from "../../services/appServices";
+import { NotificationCategory, Role, SeverityLevel, type AppNotification } from "../../types/domain";
 
 interface NavItem {
   label: string;
@@ -117,10 +117,40 @@ export function AppShell({ role }: { role: Role }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [notificationOpen, setNotificationOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(3);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const title = getPageTitle(location.pathname);
   const navItems = getNavItems(role);
   const notificationPath = role === Role.Administrator ? "/admin/notifications" : role === Role.Auditor ? "/audit/notifications" : "/app/notifications";
+  const unreadCount = notifications.filter((notification) => notification.unread).length;
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadNotifications() {
+      try {
+        const rows = await notificationService.getNotifications();
+        if (active) setNotifications(rows);
+      } catch {
+        if (active) setNotifications([]);
+      }
+    }
+
+    void loadNotifications();
+    const interval = window.setInterval(() => void loadNotifications(), 30_000);
+    const onFocus = () => void loadNotifications();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
+
+  async function markAllNotificationsRead() {
+    const unreadIds = notifications.filter((notification) => notification.unread).map((notification) => notification.id);
+    setNotifications((current) => current.map((notification) => ({ ...notification, unread: false })));
+    await notificationService.markAllRead(unreadIds);
+  }
 
   return (
     <div className="app-shell">
@@ -175,7 +205,6 @@ export function AppShell({ role }: { role: Role }) {
             </div>
           </div>
           <div className="header-actions" aria-label="User controls">
-            <Eye size={18} />
             <div className="notification-menu">
               <button className="status-pill notification-trigger" type="button" aria-expanded={notificationOpen} aria-label="Open notifications" onClick={() => setNotificationOpen((open) => !open)}>
                 <Bell size={14} /> {unreadCount}
@@ -184,13 +213,11 @@ export function AppShell({ role }: { role: Role }) {
                 <div className="notification-popover" role="dialog" aria-label="Notifications">
                   <div className="notification-popover-head">
                     <h2>Notifications <span>{unreadCount}</span></h2>
-                    <button type="button" onClick={() => setUnreadCount(0)}><CheckCheck size={16} /> Mark all read</button>
+                    <button type="button" disabled={unreadCount === 0} onClick={() => void markAllNotificationsRead()}><CheckCheck size={16} /> Mark all read</button>
                   </div>
                   <div className="notification-popover-list">
-                    <NotificationPreview icon={<CircleAlert size={16} />} tone="danger" title="High-risk transaction approved" message="Transaction TX-2024-003 was approved after re-authentication." time="2h ago" unread />
-                    <NotificationPreview icon={<Shield size={16} />} tone="warning" title="New login detected" message="A login was recorded from Chrome on Windows." time="3h ago" unread />
-                    <NotificationPreview icon={<UserPlus size={16} />} tone="success" title="New trusted recipient added" message="A recipient was added to your trusted list." time="1d ago" unread />
-                    <NotificationPreview icon={<WalletCards size={16} />} tone="success" title="Wallet ownership verified" message="Ledger Main ownership has been verified." time="2d ago" />
+                    {notifications.slice(0, 4).map((notification) => <NotificationPreview key={notification.id} notification={notification} />)}
+                    {notifications.length === 0 && <p className="notification-empty">No notifications yet.</p>}
                   </div>
                   <Link className="notification-view-all" to={notificationPath} onClick={() => setNotificationOpen(false)}>View all notifications →</Link>
                 </div>
@@ -212,14 +239,22 @@ export function AppShell({ role }: { role: Role }) {
   );
 }
 
-function NotificationPreview({ icon, tone, title, message, time, unread = false }: { icon: ReactNode; tone: "danger" | "warning" | "success"; title: string; message: string; time: string; unread?: boolean }) {
+function NotificationPreview({ notification }: { notification: AppNotification }) {
+  const tone = notification.severity === SeverityLevel.Critical || notification.severity === SeverityLevel.High ? "danger" : notification.severity === SeverityLevel.Medium ? "warning" : "success";
+  const icon = notification.category === NotificationCategory.Transactions
+    ? <CircleAlert size={16} />
+    : notification.category === NotificationCategory.AccountSecurity
+      ? <Shield size={16} />
+      : notification.category === NotificationCategory.WalletRecipients
+        ? <UserPlus size={16} />
+        : <WalletCards size={16} />;
   return (
     <article className="notification-preview">
       <span className={`notification-preview-icon ${tone}`}>{icon}</span>
       <div>
-        <h3>{unread && <i />} {title}</h3>
-        <p>{message}</p>
-        <small>{time}</small>
+        <h3>{notification.unread && <i />} {notification.title}</h3>
+        <p>{notification.message}</p>
+        <small>{notification.timestamp}</small>
       </div>
     </article>
   );

@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Clock3, Shield } from "lucide-react";
+import { ArrowLeft, Loader2, Shield } from "lucide-react";
 import { OtpInput } from "../../../components/auth/OtpInput";
 import { useAuth } from "../../../state/useAuth";
 import { Role } from "../../../types/domain";
@@ -13,18 +13,20 @@ export function LoginTotpPage() {
   const [code, setCode] = useState(createEmptyOtp);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setSubmitting] = useState(false);
+  const lastSubmittedCode = useRef<string | null>(null);
   const codeValue = code.join("");
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (codeValue.length !== 6) {
+  const submitCode = useCallback(async (value = codeValue) => {
+    if (value.length !== 6) {
       setError("Enter the six-digit code from your authenticator app.");
       return;
     }
+    if (isSubmitting || lastSubmittedCode.current === value) return;
+    lastSubmittedCode.current = value;
     setError(null);
     setSubmitting(true);
     try {
-      const { user } = await completeTotpLogin(codeValue);
+      const { user } = await completeTotpLogin(value);
       const destination = user.role === Role.Administrator ? "/admin/dashboard" : user.role === Role.Auditor ? "/audit/overview" : "/app/dashboard";
       navigate(destination, { replace: true });
     } catch {
@@ -32,6 +34,24 @@ export function LoginTotpPage() {
     } finally {
       setSubmitting(false);
     }
+  }, [codeValue, completeTotpLogin, isSubmitting, navigate]);
+
+  function handleCodeChange(next: string[]) {
+    const nextValue = next.join("");
+    setCode(next);
+    setError(null);
+
+    if (nextValue.length !== 6) {
+      lastSubmittedCode.current = null;
+      return;
+    }
+
+    void submitCode(nextValue);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitCode();
   }
 
   return (
@@ -43,20 +63,15 @@ export function LoginTotpPage() {
         </div>
         <h1>Two-factor verification</h1>
         <p className="muted">Enter the 6-digit code from your authenticator app</p>
-        <div className="code-expiry" aria-hidden="true">
-          <Clock3 size={16} />
-          <span>Code expires soon</span>
-          <i />
-        </div>
-        <label className="field">
+        <label className="field totp-code-field">
           Verification code
-          <OtpInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={isSubmitting} />
+          <OtpInput value={code} onChange={handleCodeChange} disabled={isSubmitting} />
         </label>
+        {isSubmitting && <div className="totp-loading" role="status" aria-live="polite"><Loader2 size={18} /> Verifying code...</div>}
         {error && <p className="alert" role="alert">{error}</p>}
-        <button className="primary-button" type="submit" disabled={isSubmitting}>{isSubmitting ? "Verifying..." : "Verify Code"}</button>
-        <div className="auth-row">
-          <Link to="/login"><ArrowLeft size={16} /> Return to Sign In</Link>
-          <Link to="/login/backup-code">Use Backup Code instead</Link>
+        <div className="auth-row totp-footer-links">
+          <Link className="muted-auth-link" to="/login"><ArrowLeft size={16} /> Return to Sign In</Link>
+          <Link className="primary-auth-link" to="/login/backup-code">Use Backup Code instead</Link>
         </div>
       </form>
     </main>
