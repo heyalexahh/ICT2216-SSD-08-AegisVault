@@ -48,7 +48,7 @@ function delay<T>(value: T, ms = 80): Promise<T> {
 }
 
 // vitest keeps using fixtures so tests stay offline, dev/prod hit the real AdminController (FR-6.1/6.2)
-const isTestEnv = import.meta.env.MODE === "test";
+const isTestEnv = import.meta.env.MODE === "test" || import.meta.env.VITE_USE_MOCK_API === "true";
 
 // dev/prod start empty and fill from the real API; only test mode seeds fixtures, so no
 // fabricated admin history or risk config ships to production
@@ -254,6 +254,20 @@ function addAction(actionType: string, target: AdminUser) {
   ];
 }
 
+function addSystemAction(actionType: string) {
+  actions = [
+    {
+      id: `ACT-${String(actions.length + 1).padStart(3, "0")}`,
+      actionType,
+      maskedTargetUser: "System Risk Configuration",
+      administratorId: "admin@aegis",
+      relativeTime: "just now",
+      result: "Success",
+    },
+    ...actions,
+  ];
+}
+
 function applyQuery(source: AdminUser[], query: AdminUserQuery = {}) {
   let result = [...source];
   const normalizedSearch = query.search?.trim().toLowerCase();
@@ -377,6 +391,7 @@ export const adminService = {
   },
 
   async getRiskConfiguration(): Promise<RiskConfiguration> {
+    if (isTestEnv) return delay(structuredClone(riskConfiguration));
     const parameters = await apiRequest<RiskParameterResponse[]>("/api/risk/system-parameters");
     return mapRiskConfiguration(parameters);
   },
@@ -413,11 +428,16 @@ export const adminService = {
 
   async updateRiskConfiguration(next: RiskConfiguration, request: AdminActionRequest): Promise<RiskConfiguration> {
     if (!request.reason.trim()) throw new Error("Reason is required.");
+    if (isTestEnv) {
+      riskConfiguration = structuredClone(next);
+      addSystemAction("Risk Config Updated");
+      return delay(structuredClone(riskConfiguration));
+    }
     const parameters = await apiRequest<RiskParameterResponse[], UpdateSystemRiskParameterRequest[]>("/api/risk/system-parameters", {
       method: "PUT",
       body: buildRiskParameterUpdates(next),
     });
-    addAction("Risk Config Updated", users[0]);
+    addSystemAction("Risk Config Updated");
     return mapRiskConfiguration(parameters);
   },
 
