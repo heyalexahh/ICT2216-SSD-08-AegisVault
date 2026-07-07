@@ -50,6 +50,7 @@ export function SecuritySettingsPage() {
     setChangingPassword(true);
     try {
       await settingsService.changePassword(currentPassword, newPassword, passwordTotpCode);
+      setCurrentPassword(""); 
       setNewPassword("");
       setConfirmPassword("");
       setPasswordTotpCode("");
