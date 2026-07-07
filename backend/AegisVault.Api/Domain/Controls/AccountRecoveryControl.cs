@@ -30,6 +30,12 @@ namespace AegisVault.Api.Services.App
         private const int MaxSelfServiceResetsPerWindow = 3;
         private static readonly TimeSpan ResetRateLimitWindow = TimeSpan.FromHours(1);
 
+        // separate cap on how many times a code can be tried at verify-reset-code / reset-password.
+        // someone with a real code finishes in a try or two; this stops anyone grinding the 8-digit
+        // OTP. kept on its own scope key so it doesn't share a bucket with the initiation limit above.
+        private const int MaxVerifyAttemptsPerWindow = 10;
+        private static readonly TimeSpan VerifyRateLimitWindow = TimeSpan.FromMinutes(15);
+
         private readonly iAccountRecoveryMapper _recoveryMapper;
         private readonly iUserAccountMapper _userAccountMapper;
         private readonly iUserCredentialMapper _credentialMapper;
@@ -62,17 +68,19 @@ namespace AegisVault.Api.Services.App
         {
             if (!isAdminInitiated)
             {
-                // count against the requested email even if no account exists behind it,
-                // otherwise the rate limit itself leaks account existence
-                var scopeKey = email.Trim().ToLowerInvariant();
-                var counter = await GetOrCreateResetCounterAsync(scopeKey);
-                if (counter.AttemptCount >= MaxSelfServiceResetsPerWindow)
+                // bump and read the counter in one atomic statement (NFSR-6.1). the old read-then-write
+                // let two requests fired at the same time both see the old count and slide past the
+                // 3/hour cap; this is the same increment the login path already uses. counted against
+                // the raw email either way so the limit itself doesn't give away whether the account exists.
+                var count = await _rateLimitMapper.IncrementAndGetAsync(
+                    email.Trim().ToLowerInvariant(),
+                    ScopeType.EMAIL,
+                    ActionType.ACCOUNT_RECOVERY,
+                    (int)ResetRateLimitWindow.TotalMinutes);
+                if (count > MaxSelfServiceResetsPerWindow)
                 {
                     return false;
                 }
-                counter.AttemptCount++;
-                counter.LastAttemptAt = DateTimeOffset.UtcNow;
-                await _rateLimitMapper.InsertOrUpdateAsync(counter);
             }
 
             var user = await _userAccountMapper.FindByUsernameAsync(email);
@@ -114,30 +122,16 @@ namespace AegisVault.Api.Services.App
             return true;
         }
 
-        private async Task<RateLimitCounter> GetOrCreateResetCounterAsync(string scopeKey)
+        // Counts a verify/reset attempt and says whether the caller has run out of tries for the
+        // window. Called before we check the code so brute-forcing the OTP gets cut off (NFSR-2.1).
+        public async Task<bool> IsRecoveryVerificationThrottledAsync(string email)
         {
-            var existing = await _rateLimitMapper.FindCountersAsync(scopeKey, ActionType.ACCOUNT_RECOVERY.ToString());
-            if (existing != null)
-            {
-                if (DateTimeOffset.UtcNow > existing.ExpiresAt)
-                {
-                    existing.AttemptCount = 0;
-                    existing.WindowStartAt = DateTimeOffset.UtcNow;
-                    existing.ExpiresAt = DateTimeOffset.UtcNow.Add(ResetRateLimitWindow);
-                }
-                return existing;
-            }
-
-            return new RateLimitCounter
-            {
-                RateLimitCounterId = Guid.NewGuid(),
-                ScopeKey = scopeKey,
-                ScopeType = ScopeType.EMAIL,
-                ActionType = ActionType.ACCOUNT_RECOVERY,
-                AttemptCount = 0,
-                WindowStartAt = DateTimeOffset.UtcNow,
-                ExpiresAt = DateTimeOffset.UtcNow.Add(ResetRateLimitWindow)
-            };
+            var count = await _rateLimitMapper.IncrementAndGetAsync(
+                $"verify:{email.Trim().ToLowerInvariant()}",
+                ScopeType.EMAIL,
+                ActionType.ACCOUNT_RECOVERY,
+                (int)VerifyRateLimitWindow.TotalMinutes);
+            return count > MaxVerifyAttemptsPerWindow;
         }
 
         // 2. Verify a reset code belongs to the given email and is still valid. Does not consume.
