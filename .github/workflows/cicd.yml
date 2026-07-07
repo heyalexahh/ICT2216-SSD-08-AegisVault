@@ -103,7 +103,7 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: "docker-compose.prod.yml,database/audit_schema.sql,database/audit_roles.sh,database/migrations/app/*,database/migrations/audit/*"
+          source: "docker-compose.prod.yml,database/users_schema.sql,database/users_seed.sql,database/audit_schema.sql,database/audit_roles.sh,database/migrations/app/*,database/migrations/audit/*"
           target: "/opt/aegisvault/"
 
       - name: Write .env from GitHub Secrets and deploy
@@ -114,7 +114,7 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           # every secret is passed as an env var to the SSH session, never written
           # to disk on the runner — only on the server inside /opt/aegisvault/.env
-          envs: GHCR_OWNER,GHCR_USER,GHCR_TOKEN,APP_DB_PASSWORD,AUDIT_OWNER_PASSWORD,AUDIT_WRITER_PASSWORD,AUDIT_READER_PASSWORD,JWT_SIGNING_KEY,CRYPTO_MASTER_KEY_BASE64,AUDIT_SIGNING_KEY_ID,AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED,AUDIT_SIGNING_PUBLIC_KEY_BASE64,CORS_ALLOWED_ORIGINS,APP_BASE_URL,SMTP_HOST,SMTP_PORT,SMTP_USERNAME,SMTP_PASSWORD,SMTP_FROM_ADDRESS,SMTP_FROM_NAME,ETHERSCAN_API_KEY
+          envs: ORIGIN_SSL_CERT,ORIGIN_SSL_KEY,GHCR_OWNER,GHCR_USER,GHCR_TOKEN,APP_DB_PASSWORD,AUDIT_OWNER_PASSWORD,AUDIT_WRITER_PASSWORD,AUDIT_READER_PASSWORD,JWT_SIGNING_KEY,CRYPTO_MASTER_KEY_BASE64,AUDIT_SIGNING_KEY_ID,AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED,AUDIT_SIGNING_PUBLIC_KEY_BASE64,CORS_ALLOWED_ORIGINS,APP_BASE_URL,SMTP_HOST,SMTP_PORT,SMTP_USERNAME,SMTP_PASSWORD,SMTP_FROM_ADDRESS,SMTP_FROM_NAME,ETHERSCAN_API_KEY
           script: |
             set -e
             cd /opt/aegisvault

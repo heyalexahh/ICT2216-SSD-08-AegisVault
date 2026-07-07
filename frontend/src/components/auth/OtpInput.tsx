@@ -1,12 +1,10 @@
 import { useRef } from "react";
 
-const emptyOtp = ["", "", "", "", "", ""];
-
 export function OtpInput({
   value,
   onChange,
   disabled = false,
-  label = "Six-digit verification code",
+  label = "Verification code",
 }: {
   value: string[];
   onChange: (next: string[]) => void;
@@ -18,17 +16,17 @@ export function OtpInput({
   function setDigit(index: number, rawValue: string) {
     const digit = rawValue.replace(/\D/g, "").slice(-1);
     onChange(value.map((item, itemIndex) => (itemIndex === index ? digit : item)));
-    if (digit && index < 5) {
+    if (digit && index < value.length - 1) {
       inputsRef.current[index + 1]?.focus();
     }
   }
 
   function handlePaste(rawValue: string) {
-    const digits = rawValue.replace(/\D/g, "").slice(0, 6).split("");
+    const digits = rawValue.replace(/\D/g, "").slice(0, value.length).split("");
     if (digits.length === 0) return;
     // eslint-disable-next-line security/detect-object-injection -- index is bounded to the six OTP fields
-    onChange(emptyOtp.map((_, index) => digits[index] ?? ""));
-    inputsRef.current[Math.min(digits.length, 6) - 1]?.focus();
+    onChange(value.map((_, index) => digits[index] ?? ""));
+    inputsRef.current[Math.min(digits.length, value.length) - 1]?.focus();
   }
 
   return (
