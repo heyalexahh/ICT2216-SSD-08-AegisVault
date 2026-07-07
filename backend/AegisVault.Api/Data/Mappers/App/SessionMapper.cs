@@ -46,6 +46,26 @@ public class SessionMapper : iSessionMapper
             .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevokedAt, (DateTimeOffset?)DateTimeOffset.UtcNow));
     }
 
+    // everything that's still live (not revoked, not past its idle deadline), newest first
+    public async Task<IReadOnlyList<UserSession>> GetActiveByUserIdAsync(Guid userId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return await _context.UserSessions
+            .AsNoTracking()
+            .Where(s => s.UserId == userId && s.RevokedAt == null && s.ExpiresAt > now)
+            .OrderByDescending(s => s.IssuedAt)
+            .ToListAsync();
+    }
+
+    // the userId in the where clause is what stops one user revoking another's session
+    public async Task<bool> RevokeByIdForUserAsync(Guid sessionId, Guid userId)
+    {
+        var affected = await _context.UserSessions
+            .Where(s => s.SessionId == sessionId && s.UserId == userId && s.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevokedAt, (DateTimeOffset?)DateTimeOffset.UtcNow));
+        return affected > 0;
+    }
+
     public async Task TouchAsync(string jwtId, DateTimeOffset newIdleDeadline)
     {
         await _context.UserSessions

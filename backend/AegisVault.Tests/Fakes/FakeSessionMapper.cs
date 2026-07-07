@@ -37,6 +37,24 @@ public class FakeSessionMapper : iSessionMapper
         return Task.FromResult(active.Count);
     }
 
+    public Task<IReadOnlyList<UserSession>> GetActiveByUserIdAsync(Guid userId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        IReadOnlyList<UserSession> active = _sessions
+            .Where(s => s.UserId == userId && s.RevokedAt == null && s.ExpiresAt > now)
+            .OrderByDescending(s => s.IssuedAt)
+            .ToList();
+        return Task.FromResult(active);
+    }
+
+    public Task<bool> RevokeByIdForUserAsync(Guid sessionId, Guid userId)
+    {
+        var session = _sessions.FirstOrDefault(s => s.SessionId == sessionId && s.UserId == userId && s.RevokedAt == null);
+        if (session is null) return Task.FromResult(false);
+        session.RevokedAt = DateTimeOffset.UtcNow;
+        return Task.FromResult(true);
+    }
+
     public Task TouchAsync(string jwtId, DateTimeOffset newIdleDeadline)
     {
         var session = _sessions.FirstOrDefault(s => s.JwtId == jwtId && s.RevokedAt == null);

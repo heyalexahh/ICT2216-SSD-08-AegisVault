@@ -9,6 +9,7 @@ export function SecuritySettingsPage() {
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [profileError, setProfileError] = useState(false);
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
+  const [sessionsError, setSessionsError] = useState(false);
   const [privacy, setPrivacy] = useState<PrivacySettings>(() => settingsService.loadPrivacySettings());
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -19,12 +20,24 @@ export function SecuritySettingsPage() {
 
   useEffect(() => {
     void settingsService.getProfile().then(setProfile).catch(() => setProfileError(true));
-    void settingsService.getSessions().then(setSessions);
+    void settingsService.getSessions()
+      .then((result) => { setSessions(result); setSessionsError(false); })
+      .catch(() => setSessionsError(true));
   }, []);
 
   function updatePrivacy(next: PrivacySettings) {
     setPrivacy(next);
     void settingsService.savePrivacySettings(next);
+  }
+
+  async function handleRevokeSession(id: string) {
+    try {
+      await settingsService.revokeSession(id);
+      setSessions(await settingsService.getSessions());
+      setToast("That session was signed out.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Couldn't sign that session out.");
+    }
   }
 
   async function handleChangePassword() {
@@ -107,9 +120,15 @@ export function SecuritySettingsPage() {
       </SettingsSection>
 
       <SettingsSection icon={<Globe2 size={19} />} title="Active Sessions" subtitle="Devices currently signed in to your account.">
-        <div className="session-card-grid">
-          {sessions.map((session) => <SessionCard session={{ browser: session.browser, os: session.operatingSystem, location: session.approximateLocation, time: session.lastActive, current: session.current }} key={session.id} />)}
-        </div>
+        {sessionsError ? (
+          <p className="danger-text">Couldn't load your active sessions. Refresh the page or try again later.</p>
+        ) : sessions.length === 0 ? (
+          <p className="muted">No active sessions found.</p>
+        ) : (
+          <div className="session-card-grid">
+            {sessions.map((session) => <SessionCard session={{ browser: session.browser, os: session.operatingSystem, location: session.approximateLocation, time: session.lastActive, current: session.current }} onRevoke={() => void handleRevokeSession(session.id)} key={session.id} />)}
+          </div>
+        )}
       </SettingsSection>
 
       {totpModal === "replace" && (
@@ -267,13 +286,13 @@ function PasswordInput({ label, value, onChange, autoComplete }: { label: string
   return <label>{label}<div className="security-password-field"><input type="password" autoComplete={autoComplete} value={value} onChange={(event) => onChange(event.target.value)} /><Eye size={17} /></div></label>;
 }
 
-function SessionCard({ session }: { session: { browser: string; os: string; location: string; time: string; current: boolean } }) {
+function SessionCard({ session, onRevoke }: { session: { browser: string; os: string; location: string; time: string; current: boolean }; onRevoke: () => void }) {
   return (
     <article className="session-card">
       <div><Smartphone size={16} /><strong>{session.browser}</strong>{session.current && <span>Current</span>}</div>
       <p>{session.os}</p>
       <p>{session.location}</p>
-      <footer><span>{session.time}</span>{!session.current && <button type="button">Revoke</button>}</footer>
+      <footer><span>{session.time}</span>{!session.current && <button type="button" onClick={onRevoke}>Revoke</button>}</footer>
     </article>
   );
 }

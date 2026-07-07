@@ -35,7 +35,7 @@ jobs:
           - { name: frontend, context: ./frontend }
           - { name: nginx,    context: ./nginx }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - id: vars
         run: |
@@ -93,7 +93,7 @@ jobs:
       contents: read              # deploy uses SSH/registry secrets, never the GITHUB_TOKEN's package scope
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       # Send the prod compose file to the server (this is how it stays in sync -
       # no git on the server).
@@ -103,7 +103,7 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: "docker-compose.prod.yml,database/users_schema.sql,database/users_seed.sql,database/audit_schema.sql,database/audit_roles.sh,database/migrations/app/*,database/migrations/audit/*"
+          source: "docker-compose.prod.yml,database/users_schema.sql,database/audit_schema.sql,database/audit_roles.sh,database/migrations/app/*,database/migrations/audit/*"
           target: "/opt/aegisvault/"
 
       - name: Write .env from GitHub Secrets and deploy

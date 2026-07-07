@@ -152,6 +152,12 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = "Invalid or expired recovery code." });
             }
+            // cap how many codes can be tried here so the OTP can't be brute-forced
+            if (await _recoveryControl.IsRecoveryVerificationThrottledAsync(request.Email))
+            {
+                return StatusCode(StatusCodes.Status429TooManyRequests,
+                    new { Error = "Too many attempts. Please wait and try again." });
+            }
             // pre-check only, don't consume the backup code here. reset-password does the actual consume
             var valid = await _recoveryControl.VerifyResetCodeAsync(request.Email, request.Code);
             if (!valid)
@@ -188,6 +194,12 @@ namespace AegisVault.Api.Controllers
             if (!IsValidPassword(request.NewPassword))
             {
                 return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
+            // same guessing cap as verify-reset-code, since this endpoint also checks a code
+            if (await _recoveryControl.IsRecoveryVerificationThrottledAsync(request.Email))
+            {
+                return StatusCode(StatusCodes.Status429TooManyRequests,
+                    new { Error = "Too many attempts. Please wait and try again." });
             }
             // SFR-1.13: email OTP or an unused backup code both work here.
             // try the cheap OTP lookup first, only fall back to the bcrypt backup-code path on no match
@@ -511,6 +523,59 @@ namespace AegisVault.Api.Controllers
             return Ok(new { Message = "Logged out successfully." });
         }
 
+        // FR-1.4: the account's live sessions, so the owner can spot a sign-in they don't recognise
+        [Authorize]
+        [HttpGet("sessions")]
+        public async Task<IActionResult> Sessions()
+        {
+            var userId = GetAuthenticatedUserId();
+            if (userId is null) return Unauthorized();
+
+            var currentJti = User.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
+            var sessions = await _sessionControl.GetActiveSessionsAsync(userId.Value);
+            return Ok(sessions.Select(session => ToSessionResponse(session, currentJti)).ToList());
+        }
+
+        // sign out one of the other devices. the control scopes the delete to the caller, so you
+        // can only end your own sessions and can't probe ids that aren't yours
+        [Authorize]
+        [HttpPost("sessions/{sessionId:guid}/revoke")]
+        public async Task<IActionResult> RevokeSession(Guid sessionId)
+        {
+            var userId = GetAuthenticatedUserId();
+            if (userId is null) return Unauthorized();
+
+            var revoked = await _sessionControl.RevokeSessionAsync(sessionId, userId.Value);
+            if (!revoked) return NotFound(new { Error = "Session not found." });
+            return Ok(new { Message = "Session signed out." });
+        }
+
+        // pull a rough browser/OS out of the stored user-agent; the session we're currently on is
+        // flagged by matching the jti so the UI can label it and hide its "sign out" button
+        private static SessionResponse ToSessionResponse(UserSession session, string? currentJti)
+        {
+            var agent = session.UserAgent ?? string.Empty;
+            var browser = agent.Contains("Firefox", StringComparison.OrdinalIgnoreCase) ? "Firefox"
+                : agent.Contains("Edg", StringComparison.OrdinalIgnoreCase) ? "Edge"
+                : agent.Contains("Chrome", StringComparison.OrdinalIgnoreCase) ? "Chrome"
+                : agent.Contains("Safari", StringComparison.OrdinalIgnoreCase) ? "Safari"
+                : "Unknown browser";
+            var os = agent.Contains("Windows", StringComparison.OrdinalIgnoreCase) ? "Windows"
+                : agent.Contains("Mac OS", StringComparison.OrdinalIgnoreCase) || agent.Contains("Macintosh", StringComparison.OrdinalIgnoreCase) ? "macOS"
+                : agent.Contains("Android", StringComparison.OrdinalIgnoreCase) ? "Android"
+                : agent.Contains("iPhone", StringComparison.OrdinalIgnoreCase) || agent.Contains("iPad", StringComparison.OrdinalIgnoreCase) ? "iOS"
+                : agent.Contains("Linux", StringComparison.OrdinalIgnoreCase) ? "Linux"
+                : "Unknown OS";
+            var current = !string.IsNullOrEmpty(currentJti) && session.JwtId == currentJti;
+            return new SessionResponse(
+                session.SessionId.ToString(),
+                browser,
+                os,
+                current ? "This device" : session.IpAddress?.ToString() ?? "Unknown",
+                current ? "Current session" : session.IssuedAt.ToString("yyyy-MM-dd HH:mm 'UTC'"),
+                current);
+        }
+
 
         // -----------------------------------------
         // Private Helpers
@@ -647,4 +712,13 @@ namespace AegisVault.Api.Controllers
         [Required, StringLength(128)] string OldPassword,
         [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
     public record ReplaceTotpRequest([Required, StringLength(128)] string Password);
+
+    // shape matches the frontend's ActiveSession so the SPA can use it as-is
+    public sealed record SessionResponse(
+        string Id,
+        string Browser,
+        string OperatingSystem,
+        string ApproximateLocation,
+        string LastActive,
+        bool Current);
 }
