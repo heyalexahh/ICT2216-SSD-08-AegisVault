@@ -108,6 +108,14 @@ namespace AegisVault.Api.Services.App
             return await _sessionMapper.DeleteAsync(session.SessionId);
         }
 
+        // the user's own live sessions, for the "where am I signed in" view
+        public Task<IReadOnlyList<UserSession>> GetActiveSessionsAsync(Guid userId)
+            => _sessionMapper.GetActiveByUserIdAsync(userId);
+
+        // sign out one of the user's other devices; scoped to the owner so ids can't be guessed
+        public Task<bool> RevokeSessionAsync(Guid sessionId, Guid userId)
+            => _sessionMapper.RevokeByIdForUserAsync(sessionId, userId);
+
         private async Task PersistSessionAsync(Guid userId, string jti, string tokenHash, ClientType clientType, IPAddress? ipAddress, string? userAgent, DateTimeOffset issuedAt, DateTimeOffset expiresAt)
         {
             var session = new UserSession

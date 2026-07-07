@@ -38,6 +38,8 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: "5000"
+      # only accept requests for the real host in prod (dev keeps the "*" default from appsettings)
+      AllowedHosts: "aegisvault.monoclown.com"
       ConnectionStrings__AppDb: "Host=db-app;Port=5432;Database=aegisvault;Username=aegis;Password=${APP_DB_PASSWORD}"
       ConnectionStrings__AuditDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_writer;Password=${AUDIT_WRITER_PASSWORD}"
       ConnectionStrings__AuditReaderDb: "Host=db-audit;Port=5432;Database=aegisvault_audit;Username=audit_reader;Password=${AUDIT_READER_PASSWORD}"
@@ -124,7 +126,9 @@ services:
     volumes:
       - app_db_data:/var/lib/postgresql/data
       - ./database/users_schema.sql:/docker-entrypoint-initdb.d/01_users_schema.sql:ro
-      - ./database/users_seed.sql:/docker-entrypoint-initdb.d/02_users_seed.sql:ro
+      # no demo seed in prod - it creates demo admin/auditor logins and fake transactions
+      # that have no business being in a real database. seeding stays a dev/CI thing.
+      # - ./database/users_seed.sql:/docker-entrypoint-initdb.d/02_users_seed.sql:ro
     networks:
       data:
     healthcheck:

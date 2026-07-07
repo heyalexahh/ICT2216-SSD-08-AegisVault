@@ -306,6 +306,8 @@ builder.Services.AddCors(o => o.AddPolicy("spa", p => p
     .WithOrigins(allowedOrigins)
     .AllowAnyHeader()
     .AllowAnyMethod()
+    // expose the CSRF token header so a cross-origin SPA can read it (same-origin needs no exposure)
+    .WithExposedHeaders("X-CSRF-Token")
     .AllowCredentials()));
 
 builder.Services.AddControllers()
@@ -335,10 +337,9 @@ app.Use(async (context, next) =>
     headers["X-Frame-Options"] = "DENY";
     headers["Referrer-Policy"] = "no-referrer";
     headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
-    if (context.Request.IsHttps)
-    {
-        headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload";
-    }
+    // HSTS is left to nginx at the edge. we used to set it here as well, but behind the proxy
+    // that meant two Strict-Transport-Security headers on the same response, which the spec
+    // says a browser should reject all but the first of - so one source only.
     await next();
 });
 

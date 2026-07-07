@@ -46,18 +46,15 @@ export const settingsService = {
     return apiRequest<AccountProfile>("/api/WebPortal/me");
   },
 
-  async getSessions(): Promise<ActiveSession[]> {
-    // no backend endpoint for session listing yet, just show the current one
-    return [
-      {
-        id: "current",
-        browser: navigator.userAgent.includes("Firefox") ? "Firefox" : navigator.userAgent.includes("Edg") ? "Edge" : "Chrome",
-        operatingSystem: navigator.platform || "Unknown",
-        approximateLocation: "This device",
-        lastActive: "now",
-        current: true,
-      },
-    ];
+  // FR-1.4: the account's live sessions, straight from the backend so the user can spot a
+  // sign-in they don't recognise
+  getSessions(): Promise<ActiveSession[]> {
+    return apiRequest<ActiveSession[]>("/api/WebPortal/sessions");
+  },
+
+  // sign out one of the other devices; the backend only lets you end your own
+  async revokeSession(id: string): Promise<void> {
+    await apiRequest<void>(`/api/WebPortal/sessions/${encodeURIComponent(id)}/revoke`, { method: "POST" });
   },
 
   // NFR-3.3: privacy mode is client-side only, persisted in localStorage
