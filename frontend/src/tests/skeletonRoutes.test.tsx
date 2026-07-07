@@ -1,10 +1,16 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Role } from "../types/domain";
 import { renderAppAt } from "./testUtils";
+import { transactionService, userRiskSettingsService } from "../services/appServices";
+import { transactions } from "../mocks/appFixtures";
 
 describe("completed skeleton routes", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("renders required auth and recovery routes", async () => {
     renderAppAt("/register");
     expect(await screen.findByRole("heading", { name: /create your account/i })).toBeInTheDocument();
@@ -12,7 +18,7 @@ describe("completed skeleton routes", () => {
     renderAppAt("/recover");
     expect(await screen.findByRole("heading", { name: /recover account/i })).toBeInTheDocument();
     cleanup();
-    renderAppAt("/recover/verify");
+    renderAppAt("/recover/verify?email=user@example.com");
     expect(await screen.findByRole("heading", { name: /verify email otp/i })).toBeInTheDocument();
   });
 
@@ -24,12 +30,21 @@ describe("completed skeleton routes", () => {
     expect((await screen.findAllByText("Ledger Main")).length).toBeGreaterThan(0);
   });
 
-  it("moves through the submit transaction skeleton", async () => {
+  it("moves through the submit transaction flow", async () => {
     const user = userEvent.setup();
+    // submitTransaction always calls the real API (no fixture branch), so stub it
+    vi.spyOn(transactionService, "submitTransaction").mockResolvedValue({
+      record: transactions[0],
+      pendingReauthChallengeId: null,
+    });
     renderAppAt("/app/transactions/submit", Role.User);
-    await user.click(await screen.findByRole("button", { name: /review transaction/i }));
-    await user.click(screen.getByRole("button", { name: /confirm submission/i }));
-    expect(await screen.findByText(/risk score/i)).toBeInTheDocument();
+    await screen.findByRole("option", { name: "Ledger Main" });
+    await user.selectOptions(screen.getByLabelText(/source wallet/i), "wal-1");
+    await user.type(screen.getByLabelText(/^amount/i), "100");
+    await user.type(screen.getByPlaceholderText(/0x/), "0x1111111111111111111111111111111111111111");
+    await user.click(screen.getByRole("button", { name: /review transaction/i }));
+    await user.click(await screen.findByRole("button", { name: /confirm submission/i }));
+    expect(await screen.findByText(/transaction record submitted/i)).toBeInTheDocument();
   });
 
   it("only highlights Submit Transaction on the submit route", async () => {
@@ -70,6 +85,15 @@ describe("completed skeleton routes", () => {
     await user.click(await screen.findByRole("button", { name: /^unread/i }));
     expect(await screen.findByText(/high-risk transaction pending/i)).toBeInTheDocument();
     cleanup();
+    // getThresholds always calls the real API (no fixture branch), so stub it
+    vi.spyOn(userRiskSettingsService, "getThresholds").mockResolvedValue({
+      userId: "USE-TEST",
+      thresholds: [
+        { parameterId: "p1", parameterCode: "HIGH_VALUE_TRANSACTION_THRESHOLD", parameterName: "High-value transaction threshold", effectiveValue: "10000", systemDefaultValue: "10000", minValue: "1000", maxValue: "50000", isUserOverride: false, updatedAt: "2026-07-01T00:00:00Z" },
+        { parameterId: "p2", parameterCode: "REPEATED_TRANSACTION_COUNT", parameterName: "Repeated transaction count", effectiveValue: "3", systemDefaultValue: "3", minValue: "1", maxValue: "20", isUserOverride: false, updatedAt: "2026-07-01T00:00:00Z" },
+        { parameterId: "p3", parameterCode: "REPEATED_ACTIVITY_WINDOW_HOURS", parameterName: "Repeated activity time window", effectiveValue: "24", systemDefaultValue: "24", minValue: "1", maxValue: "720", isUserOverride: false, updatedAt: "2026-07-01T00:00:00Z" },
+      ],
+    });
     renderAppAt("/app/risk-settings", Role.User);
     const threshold = await screen.findByLabelText(/high-value threshold/i);
     await user.clear(threshold);
