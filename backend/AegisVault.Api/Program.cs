@@ -293,6 +293,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                         actorId,
                         null,
                         ctx.HttpContext.RequestAborted);
+                    var adminAlert = ctx.HttpContext.RequestServices.GetService<AdminAlertControl>();
+                    if (adminAlert is not null)
+                    {
+                        await adminAlert.RaiseAsync(
+                            NotificationEventType.SECURITY_ALERT,
+                            "Privilege escalation attempt",
+                            $"A signed-in {role} was denied access to {ctx.HttpContext.Request.Method} {ctx.HttpContext.Request.Path}.",
+                            ctx.HttpContext.RequestAborted);
+                    }
                 }
             }
         };

@@ -130,6 +130,19 @@ namespace AegisVault.Api.Services.App
                 await _rateLimitMapper.IncrementAndGetAsync($"ip:{clientIpAddress}", ScopeType.IP, ActionType.LOGIN, 1);
                 await _rateLimitMapper.IncrementAndGetAsync($"acct:{email}", ScopeType.EMAIL, ActionType.LOGIN, 1);
 
+                // FSR-6.6: correlate failures across ALL accounts to catch password spraying,
+                // which per-account counters can't see. == not >=, so one alert per window.
+                var globalFailures = await _rateLimitMapper.IncrementAndGetAsync(
+                    "global:auth-failures", ScopeType.IP, ActionType.LOGIN, _lockoutWindowMinutes);
+                if (globalFailures == 25 && _adminAlert is not null)
+                {
+                    await _adminAlert.RaiseAsync(
+                        NotificationEventType.SECURITY_ALERT,
+                        "Repeated authentication failures",
+                        $"{globalFailures} failed logins across accounts within {_lockoutWindowMinutes} minutes.",
+                        CancellationToken.None);
+                }
+                
                 // the sliding lockout window + credential lock only make sense for a real, unlocked account
                 if (user is not null && credentials is not null && !isLocked)
                 {
