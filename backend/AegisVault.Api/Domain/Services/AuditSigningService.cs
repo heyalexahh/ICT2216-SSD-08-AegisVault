@@ -22,7 +22,10 @@ public sealed class AuditSigningService : iAuditSigningService
 
     public AuditSigningService(IConfiguration configuration, IHostEnvironment? environment = null, iSecretProtector? secretProtector = null)
     {
-        SigningKeyId = configuration["AuditSigning:SigningKeyId"] ?? "DEV-AUDIT-SEED-KEY-2026-001";
+        var configuredSigningKeyId = configuration["AuditSigning:SigningKeyId"];
+        SigningKeyId = string.IsNullOrWhiteSpace(configuredSigningKeyId)
+            ? "DEV-AUDIT-SEED-KEY-2026-001"
+            : configuredSigningKeyId;
         // the Ed25519 private key is stored AES-256-GCM-encrypted (AuditSigning:PrivateKeyEncrypted),
         // or plain base64 as an alternate (FSR-1.3, NFSR-5.2)
         byte[]? privateKeyBytes = null;
