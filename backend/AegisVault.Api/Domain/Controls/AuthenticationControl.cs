@@ -179,7 +179,7 @@ namespace AegisVault.Api.Services.App
             await _credentialMapper.UpdateFailedLoginCountAsync(user.UserId, 0);
             await _credentialMapper.UpdateLockedUntilAsync(user.UserId, null);
             await _rateLimitMapper.ResetCounterByScopeAsync($"acct:{email}", ActionType.LOGIN);
-
+            await _rateLimitMapper.ResetCounterByScopeAsync($"lock:{email}", ActionType.LOGIN);
             await AppendAuditAsync(
                 AuditEventType.LOGIN_SUCCESS,
                 AuditSeverity.LOW,

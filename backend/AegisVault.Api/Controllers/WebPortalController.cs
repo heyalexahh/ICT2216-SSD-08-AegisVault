@@ -424,10 +424,16 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = PasswordBreachedMessage });
             }
+
+            // SFR-1.11: credential changes require both factors - password AND a live TOTP code
+            if (!await _authControl.VerifyTotpAsync(userId.Value, request.TotpCode))
+            {
+                return BadRequest(new { Error = "Re-authentication failed." });
+            }
             var success = await _authControl.ChangePasswordAsync(userId.Value, request.OldPassword, request.NewPassword);
             if (!success)
             {
-                return BadRequest(new { Error = "Old password is incorrect." });
+                return BadRequest(new { Error = "Re-authentication failed." });
             }
 
             await _auditLogControl.AppendSafeAsync(
@@ -462,10 +468,15 @@ namespace AegisVault.Api.Controllers
             var user = await _accountControl.GetUserProfileByIdAsync(userId.Value);
             if (user is null) return Unauthorized();
 
+            // SFR-1.11: verify a code from the CURRENT authenticator before replacing it
+            if (!await _authControl.VerifyTotpAsync(userId.Value, request.TotpCode))
+            {
+                return BadRequest(new { Error = "Re-authentication failed." });
+            }
             var secret = await _authControl.RegenerateTotpAsync(userId.Value, request.Password);
             if (secret is null)
             {
-                return BadRequest(new { Error = "Password is incorrect." });
+                return BadRequest(new { Error = "Re-authentication failed." });
             }
 
             await _notification.SendInAppNotificationAsync(
@@ -504,10 +515,15 @@ namespace AegisVault.Api.Controllers
             var userId = GetAuthenticatedUserId();
             if (userId is null) return Unauthorized();
 
+            // SFR-1.11: both factors required to mint new backup codes
+            if (!await _authControl.VerifyTotpAsync(userId.Value, request.TotpCode))
+            {
+                return BadRequest(new { Error = "Re-authentication failed." });
+            }
             var credentials = await _credentialMapper.FindCredentialByUserIdAsync(userId.Value);
             if (credentials is null || !BCrypt.Net.BCrypt.Verify(request.Password, credentials.PasswordHash))
             {
-                return BadRequest(new { Error = "Password is incorrect." });
+                return BadRequest(new { Error = "Re-authentication failed." });
             }
 
             var backupCodes = await _recoveryControl.GenerateBackupCodesAsync(userId.Value);
@@ -717,23 +733,33 @@ namespace AegisVault.Api.Controllers
         [Required, EmailAddress, StringLength(254)] string Email,
         [Required, StringLength(100, MinimumLength = 1)] string DisplayName,
         [Required, StringLength(128, MinimumLength = 12)] string Password);
+
     public record LoginRequest(
         [Required, EmailAddress, StringLength(254)] string Email,
         [Required, StringLength(128)] string Password);
+
     public record ForgotPasswordRequest([Required, EmailAddress, StringLength(254)] string Email);
+
     public record VerifyResetCodeRequest(
         [Required, EmailAddress, StringLength(254)] string Email,
         [Required, StringLength(64, MinimumLength = 6)] string Code);
+
     public record ResetPasswordRequest(
         [Required, EmailAddress, StringLength(254)] string Email,
         [Required, StringLength(64, MinimumLength = 6)] string Code,
         [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
+
     public record VerifyTotpRequest([Required, StringLength(16, MinimumLength = 6)] string Code);
+
     public record ChangePasswordRequest(
         [Required, StringLength(128)] string OldPassword,
-        [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
-    public record ReplaceTotpRequest([Required, StringLength(128)] string Password);
+        [Required, StringLength(128, MinimumLength = 12)] string NewPassword,
+        [Required, StringLength(6, MinimumLength = 6)] string TotpCode);
 
+    public record ReplaceTotpRequest(
+        [Required, StringLength(128)] string Password,
+        [Required, StringLength(6, MinimumLength = 6)] string TotpCode);
+ 
     // shape matches the frontend's ActiveSession so the SPA can use it as-is
     public sealed record SessionResponse(
         string Id,

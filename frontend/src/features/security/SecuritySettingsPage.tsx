@@ -14,6 +14,7 @@ export function SecuritySettingsPage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordTotpCode, setPasswordTotpCode] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
   const [totpModal, setTotpModal] = useState<"replace" | "backup" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -48,10 +49,10 @@ export function SecuritySettingsPage() {
     }
     setChangingPassword(true);
     try {
-      await settingsService.changePassword(currentPassword, newPassword);
-      setCurrentPassword("");
+      await settingsService.changePassword(currentPassword, newPassword, passwordTotpCode);
       setNewPassword("");
       setConfirmPassword("");
+      setPasswordTotpCode("");
       setToast("Password changed successfully.");
     } catch (error) {
       setToast(error instanceof Error ? error.message : "Password change failed.");
@@ -88,9 +89,10 @@ export function SecuritySettingsPage() {
           <PasswordInput label="Current Password" value={currentPassword} onChange={setCurrentPassword} autoComplete="current-password" />
           <PasswordInput label="New Password" value={newPassword} onChange={setNewPassword} autoComplete="new-password" />
           <PasswordInput label="Confirm New Password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />
+          <label>Authenticator Code<input inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={passwordTotpCode} onChange={(event) => setPasswordTotpCode(event.target.value.replace(/\D/g, ""))} /></label>
         </div>
         <p className="muted">Last changed: {formatDate(profile?.security.passwordChangedAt)}</p>
-        <button className="security-primary" type="button" disabled={!currentPassword || !newPassword || !confirmPassword || changingPassword} onClick={() => void handleChangePassword()}>
+        <button className="security-primary" type="button" disabled={!currentPassword || !newPassword || !confirmPassword || passwordTotpCode.length !== 6 || changingPassword} onClick={() => void handleChangePassword()}>
           {changingPassword ? "Changing..." : "Change Password"}
         </button>
       </SettingsSection>
@@ -145,6 +147,7 @@ export function SecuritySettingsPage() {
 
 function ReplaceAuthenticatorModal({ onClose, onToast }: { onClose: () => void; onToast: (message: string) => void }) {
   const [password, setPassword] = useState("");
+  const [reauthCode, setReauthCode] = useState("");
   const [setup, setSetup] = useState<TotpSetupPayload | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -154,7 +157,7 @@ function ReplaceAuthenticatorModal({ onClose, onToast }: { onClose: () => void; 
     setBusy(true);
     setError(null);
     try {
-      setSetup(await settingsService.replaceTotp(password));
+      setSetup(await settingsService.replaceTotp(password, reauthCode));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Password is incorrect.");
     } finally {
@@ -186,10 +189,13 @@ function ReplaceAuthenticatorModal({ onClose, onToast }: { onClose: () => void; 
             <label className="field">Account password
               <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} />
             </label>
+            <label className="field">Current authenticator code
+              <input inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={reauthCode} onChange={(event) => setReauthCode(event.target.value.replace(/\D/g, ""))} disabled={busy} />
+            </label>
             {error && <p className="danger-text">{error}</p>}
             <div className="modal-actions">
               <button className="secondary-button inline-button" type="button" onClick={onClose}>Cancel</button>
-              <button className="primary-button inline-button" type="button" disabled={!password || busy} onClick={() => void requestNewSecret()}>{busy ? "Verifying..." : "Continue"}</button>
+              <button className="primary-button inline-button" type="button" disabled={!password || reauthCode.length !== 6 || busy} onClick={() => void requestNewSecret()}>{busy ? "Verifying..." : "Continue"}</button>
             </div>
           </>
         ) : (
@@ -216,6 +222,7 @@ function ReplaceAuthenticatorModal({ onClose, onToast }: { onClose: () => void; 
 
 function RegenerateBackupCodesModal({ onClose, onToast }: { onClose: () => void; onToast: (message: string) => void }) {
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -224,7 +231,7 @@ function RegenerateBackupCodesModal({ onClose, onToast }: { onClose: () => void;
     setBusy(true);
     setError(null);
     try {
-      setCodes(await settingsService.regenerateBackupCodes(password));
+      setCodes(await settingsService.regenerateBackupCodes(password, totpCode));
       onToast("Backup codes regenerated. Store them securely.");
     } catch (regenerateError) {
       setError(regenerateError instanceof Error ? regenerateError.message : "Password is incorrect.");
@@ -239,14 +246,17 @@ function RegenerateBackupCodesModal({ onClose, onToast }: { onClose: () => void;
         <h2 id="backup-codes-title">Regenerate Backup Codes</h2>
         {!codes ? (
           <>
-            <p>Confirm your password to generate a new set of single-use backup codes. Existing unused codes are invalidated.</p>
+            <p>Confirm your password and a code from your authenticator to generate a new set of single-use backup codes. Existing unused codes are invalidated.</p>
             <label className="field">Account password
               <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} />
+            </label>
+            <label className="field">Authenticator code
+              <input inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={totpCode} onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, ""))} disabled={busy} />
             </label>
             {error && <p className="danger-text">{error}</p>}
             <div className="modal-actions">
               <button className="secondary-button inline-button" type="button" onClick={onClose}>Cancel</button>
-              <button className="primary-button inline-button" type="button" disabled={!password || busy} onClick={() => void regenerate()}>{busy ? "Generating..." : "Generate Codes"}</button>
+              <button className="primary-button inline-button" type="button" disabled={!password || totpCode.length !== 6 || busy} onClick={() => void regenerate()}>{busy ? "Generating..." : "Generate Codes"}</button>
             </div>
           </>
         ) : (

@@ -74,18 +74,18 @@ export const settingsService = {
   },
 
   // FR-1.5: needs the old password as re-auth
-  changePassword(oldPassword: string, newPassword: string): Promise<void> {
-    return apiRequest<void, { oldPassword: string; newPassword: string }>("/api/WebPortal/change-password", {
+  changePassword(oldPassword: string, newPassword: string, totpCode: string): Promise<void> {
+    return apiRequest<void, { oldPassword: string; newPassword: string; totpCode: string }>("/api/WebPortal/change-password", {
       method: "POST",
-      body: { oldPassword, newPassword },
+      body: { oldPassword, newPassword, totpCode },
     });
   },
 
   // FR-1.5: regenerate TOTP secret, password re-auth required
-  replaceTotp(password: string): Promise<TotpSetupPayload> {
-    return apiRequest<TotpSetupPayload, { password: string }>("/api/WebPortal/replace-totp", {
+  replaceTotp(password: string, totpCode: string): Promise<TotpSetupPayload> {
+    return apiRequest<TotpSetupPayload, { password: string; totpCode: string }>("/api/WebPortal/replace-totp", {
       method: "POST",
-      body: { password },
+      body: { password, totpCode },
     });
   },
 
@@ -98,10 +98,10 @@ export const settingsService = {
   },
 
   // FR-1.5 / FR-1.6: replaces all unused backup codes, password re-auth required
-  regenerateBackupCodes(password: string): Promise<string[]> {
-    return apiRequest<{ backupCodes: string[] }, { password: string }>("/api/WebPortal/regenerate-backup-codes", {
+  regenerateBackupCodes(password: string, totpCode: string): Promise<string[]> {
+    return apiRequest<{ backupCodes: string[] }, { password: string; totpCode: string }>("/api/WebPortal/regenerate-backup-codes", {
       method: "POST",
-      body: { password },
+      body: { password, totpCode },
     }).then((response) => response.backupCodes);
   },
 };
