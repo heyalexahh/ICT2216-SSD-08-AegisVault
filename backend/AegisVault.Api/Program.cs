@@ -155,6 +155,16 @@ builder.Services.AddScoped<WalletVerificationControl>();
 builder.Services.AddScoped<TrustedRecipientsControl>();
 builder.Services.AddScoped<BlockExplorerImportControl>();
 builder.Services.AddHttpClient();
+
+// SFR-1.3: Have I Been Pwned breach-password check. Typed client with a short timeout and
+// the API-required User-Agent; base address is the Pwned Passwords range endpoint.
+builder.Services.AddHttpClient<iPwnedPasswordClient, HibpPwnedPasswordClient>(client =>
+{
+    client.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    client.Timeout = TimeSpan.FromSeconds(3);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("AegisVault-PwnedPasswordCheck");
+});
+
 // Auth Controls.
 builder.Services.AddScoped<AdminAlertControl>();
 builder.Services.AddScoped<AuthenticationControl>();

@@ -112,7 +112,6 @@ services:
     volumes:
       - app_db_data:/var/lib/postgresql
       - ./database/users_schema.sql:/docker-entrypoint-initdb.d/01_users_schema.sql:ro
-      - ./database/users_seed.sql:/docker-entrypoint-initdb.d/02_users_seed.sql:ro
     networks:
       aegis:
         ipv4_address: 10.88.10.4
@@ -134,7 +133,6 @@ services:
     volumes:
       - audit_db_data:/var/lib/postgresql
       - ./database/audit_schema.sql:/docker-entrypoint-initdb.d/01_audit_schema.sql:ro
-      - ./database/audit_seed.sql:/docker-entrypoint-initdb.d/02_audit_seed.sql:ro
       - ./database/audit_roles.sh:/docker-entrypoint-initdb.d/zz_audit_roles.sh:ro
     networks:
       aegis:
