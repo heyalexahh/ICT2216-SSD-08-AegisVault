@@ -101,6 +101,8 @@ builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo("/var/aegis/dp-keys"))
     .SetApplicationName("AegisVault");
 
+// FSR-6.2: lets AuditLogControl stamp source IP / user agent on every audit entry
+builder.Services.AddHttpContextAccessor();
 // AES-256-GCM at rest for TOTP secrets and the audit signing key (FSR-1.3, NFSR-5.2)
 builder.Services.AddSingleton<iSecretProtector, AesGcmSecretProtector>();
 // FSR-4.2: scheduled expired-session cleanup
@@ -291,6 +293,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                         actorId,
                         null,
                         ctx.HttpContext.RequestAborted);
+                    var adminAlert = ctx.HttpContext.RequestServices.GetService<AdminAlertControl>();
+                    if (adminAlert is not null)
+                    {
+                        await adminAlert.RaiseAsync(
+                            NotificationEventType.SECURITY_ALERT,
+                            "Privilege escalation attempt",
+                            $"A signed-in {role} was denied access to {ctx.HttpContext.Request.Method} {ctx.HttpContext.Request.Path}.",
+                            ctx.HttpContext.RequestAborted);
+                    }
                 }
             }
         };

@@ -54,13 +54,20 @@ jobs:
           docker build -t "$IMG:${{ steps.vars.outputs.sha }}" -t "$IMG:latest" ${{ matrix.context }}
 
       - name: Install Trivy
+        env:
+          # contrib/install.sh was removed upstream, so pin the release and verify its SHA-256 instead
+          # of running an install script - reproducible, and nothing unverified executes on the runner.
+          TRIVY_VERSION: "0.72.0"
         run: |
-          # Pull the installer from a fixed commit (v0.72.0), not the `main` branch - if someone
-          # re-points main, that's arbitrary code running on our runner. Download then run as a
-          # separate step so it isn't a curl|bash one-liner either.
-          curl -sfL -o /tmp/install-trivy.sh \
-            https://raw.githubusercontent.com/aquasecurity/trivy/8a32853686209a428179bb3a1688802b25691564/contrib/install.sh
-          sh /tmp/install-trivy.sh -b /usr/local/bin
+          cd /tmp
+          asset="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          curl -sfL -o "$asset" "$base/$asset"
+          curl -sfL -o trivy_checksums.txt "$base/trivy_${TRIVY_VERSION}_checksums.txt"
+          grep -F "$asset" trivy_checksums.txt | sha256sum -c -
+          tar -xzf "$asset" trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+          trivy --version
 
       - name: Trivy image scan ${{ matrix.name }} — blocks deploy on fixable High/Critical (FSR-7.2)
         run: |
@@ -86,6 +93,23 @@ jobs:
           docker push "$IMG:${{ steps.vars.outputs.sha }}"
           docker push "$IMG:latest"
 
+      # FSR-7.3: record the immutable digest of the image that just passed the Trivy gate, so the
+      # deploy can pin by @sha256 instead of the mutable :latest tag. imagetools queries the registry,
+      # so this is the exact content digest of the pushed image.
+      - name: Capture ${{ matrix.name }} image digest
+        if: github.event_name == 'push'
+        run: |
+          IMG=ghcr.io/${{ steps.vars.outputs.owner }}/aegisvault-${{ matrix.name }}
+          docker buildx imagetools inspect "$IMG:${{ steps.vars.outputs.sha }}" \
+            --format '{{.Manifest.Digest}}' > digest.txt
+          cat digest.txt
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: digest-${{ matrix.name }}
+          path: digest.txt
+
   deploy:
     needs: build-scan-push        # waits for all three images
     if: github.event_name == 'push'   # PRs build + scan only, never deploy
@@ -94,6 +118,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # FSR-7.3: pull the per-image digests captured by build-scan-push and expose them as env vars,
+      # so the deploy pins each app image by @sha256 (see docker-compose.prod.yml).
+      - name: Download image digests
+        uses: actions/download-artifact@v7
+        with:
+          pattern: digest-*
+          path: digests
+
+      - name: Export image digests
+        run: |
+          echo "NGINX_IMAGE_DIGEST=$(cat digests/digest-nginx/digest.txt)"       >> "$GITHUB_ENV"
+          echo "FRONTEND_IMAGE_DIGEST=$(cat digests/digest-frontend/digest.txt)" >> "$GITHUB_ENV"
+          echo "BACKEND_IMAGE_DIGEST=$(cat digests/digest-backend/digest.txt)"   >> "$GITHUB_ENV"
 
       # Send the prod compose file to the server (this is how it stays in sync -
       # no git on the server).
@@ -114,7 +152,7 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           # every secret is passed as an env var to the SSH session, never written
           # to disk on the runner — only on the server inside /opt/aegisvault/.env
-          envs: ORIGIN_SSL_CERT,ORIGIN_SSL_KEY,GHCR_OWNER,GHCR_USER,GHCR_TOKEN,APP_DB_PASSWORD,AUDIT_OWNER_PASSWORD,AUDIT_WRITER_PASSWORD,AUDIT_READER_PASSWORD,JWT_SIGNING_KEY,CRYPTO_MASTER_KEY_BASE64,AUDIT_SIGNING_KEY_ID,AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED,AUDIT_SIGNING_PUBLIC_KEY_BASE64,CORS_ALLOWED_ORIGINS,APP_BASE_URL,SMTP_HOST,SMTP_PORT,SMTP_USERNAME,SMTP_PASSWORD,SMTP_FROM_ADDRESS,SMTP_FROM_NAME,ETHERSCAN_API_KEY
+          envs: ORIGIN_SSL_CERT,ORIGIN_SSL_KEY,GHCR_OWNER,GHCR_USER,GHCR_TOKEN,APP_DB_PASSWORD,AUDIT_OWNER_PASSWORD,AUDIT_WRITER_PASSWORD,AUDIT_READER_PASSWORD,JWT_SIGNING_KEY,CRYPTO_MASTER_KEY_BASE64,AUDIT_SIGNING_KEY_ID,AUDIT_SIGNING_PRIVATE_KEY_ENCRYPTED,AUDIT_SIGNING_PUBLIC_KEY_BASE64,CORS_ALLOWED_ORIGINS,APP_BASE_URL,SMTP_HOST,SMTP_PORT,SMTP_USERNAME,SMTP_PASSWORD,SMTP_FROM_ADDRESS,SMTP_FROM_NAME,ETHERSCAN_API_KEY,NGINX_IMAGE_DIGEST,FRONTEND_IMAGE_DIGEST,BACKEND_IMAGE_DIGEST
           script: |
             set -e
             cd /opt/aegisvault
@@ -148,8 +186,19 @@ jobs:
             SMTP_FROM_ADDRESS=${SMTP_FROM_ADDRESS}
             SMTP_FROM_NAME=${SMTP_FROM_NAME}
             ETHERSCAN_API_KEY=${ETHERSCAN_API_KEY}
+            NGINX_IMAGE_DIGEST=${NGINX_IMAGE_DIGEST}
+            FRONTEND_IMAGE_DIGEST=${FRONTEND_IMAGE_DIGEST}
+            BACKEND_IMAGE_DIGEST=${BACKEND_IMAGE_DIGEST}
             EOF
             chmod 600 .env
+
+            # FSR-7.3: refuse to deploy without valid @sha256 pins rather than silently falling back
+            for d in "${NGINX_IMAGE_DIGEST}" "${FRONTEND_IMAGE_DIGEST}" "${BACKEND_IMAGE_DIGEST}"; do
+              case "$d" in
+                sha256:*) ;;
+                *) echo "ERROR: missing/invalid image digest '$d'"; exit 1 ;;
+              esac
+            done
 
             echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
             docker compose pull
@@ -180,3 +229,7 @@ jobs:
           SMTP_FROM_ADDRESS: ${{ secrets.SMTP_FROM_ADDRESS }}
           SMTP_FROM_NAME: ${{ secrets.SMTP_FROM_NAME }}
           ETHERSCAN_API_KEY: ${{ secrets.ETHERSCAN_API_KEY }}
+          # FSR-7.3: image digests resolved from the build artifacts (set in $GITHUB_ENV above)
+          NGINX_IMAGE_DIGEST: ${{ env.NGINX_IMAGE_DIGEST }}
+          FRONTEND_IMAGE_DIGEST: ${{ env.FRONTEND_IMAGE_DIGEST }}
+          BACKEND_IMAGE_DIGEST: ${{ env.BACKEND_IMAGE_DIGEST }}

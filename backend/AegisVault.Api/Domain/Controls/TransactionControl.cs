@@ -225,7 +225,8 @@ public class TransactionControl
             record.TransactionStatus,
             riskLevel,
             riskScore,
-            pendingReauthChallengeId);
+            pendingReauthChallengeId,
+            record.SourceType);
 
     private async Task<string> GenerateUniqueSimulatedTransactionHashAsync(CancellationToken cancellationToken)
     {
@@ -275,4 +276,5 @@ public sealed record TransactionResponse(
     TransactionStatus TransactionStatus,
     RiskLevel? RiskLevel,
     decimal? RiskScore,
-    Guid? PendingReauthChallengeId);
+    Guid? PendingReauthChallengeId,
+    TransactionSourceType SourceType);

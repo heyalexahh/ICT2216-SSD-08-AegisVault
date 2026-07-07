@@ -44,7 +44,14 @@ public class BlockExplorerImportControlTests
         }
 
         var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-        return new BlockExplorerImportControl(_imports, _wallets, new StubHttpClientFactory(responseBody), config);
+                var riskControl = new RiskEvaluationControl(
+                    new FakeSystemRiskParametersMapper(),
+                    new FakeUserRiskThresholdMapper(),
+                    new FakeRiskEvaluationWriteMapper(),
+                    new FakeTrustedRecipientMapper(),
+                    new FakeTransactionRecordMapper()
+                );
+                return new BlockExplorerImportControl(_imports, _wallets, new StubHttpClientFactory(responseBody), config, riskControl);
     }
 
     private static string EtherscanOk(string resultArrayJson)
@@ -116,8 +123,8 @@ public class BlockExplorerImportControlTests
         var userId = Guid.NewGuid();
         var wallet = SeedWallet(userId);
         var body = EtherscanOk("[" +
-            Tx("0xaaa", "0xrecipient1", "1000000000000000000", "1700000000") + "," +
-            Tx("0xbbb", "0xrecipient2", "500000000000000000", "1700000100") + "]");
+            Tx("0xaaa", "0x1111111111111111111111111111111111111111", "1000000000000000000", "1700000000") + "," +
+            Tx("0xbbb", "0x2222222222222222222222222222222222222222", "500000000000000000", "1700000100") + "]");
         var control = CreateControl(body);
 
         var response = await control.CreateImportBatchAsync(userId, wallet.WalletProfileId, new CreateImportBatchRequest(null), CancellationToken.None);
@@ -144,10 +151,10 @@ public class BlockExplorerImportControlTests
         var wallet = SeedWallet(userId);
         _imports.ExistingHashes.Add("0xalreadystored");
         var body = EtherscanOk("[" +
-            Tx("0xnew", "0xr", "1000000000000000000", "1700000000") + "," +
-            "{\"to\":\"0xr\",\"value\":\"1\",\"timeStamp\":\"1700000000\"}" + "," + // no hash -> skipped
-            Tx("0xalreadystored", "0xr", "1", "1700000000") + "," +                // already stored -> skipped
-            Tx("0xnew", "0xr", "1", "1700000000") + "]");                          // duplicate in batch -> skipped
+            Tx("0xnew", "0x3333333333333333333333333333333333333333", "1000000000000000000", "1700000000") + "," +
+            "{\"to\":\"0x3333333333333333333333333333333333333333\",\"value\":\"1\",\"timeStamp\":\"1700000000\"}" + "," + // no hash -> skipped
+            Tx("0xalreadystored", "0x3333333333333333333333333333333333333333", "1", "1700000000") + "," +                // already stored -> skipped
+            Tx("0xnew", "0x3333333333333333333333333333333333333333", "1", "1700000000") + "]");                          // duplicate in batch -> skipped                        // duplicate in batch -> skipped
 
         var control = CreateControl(body);
 

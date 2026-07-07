@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace AegisVault.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Roles = "USER")]
 public class TrustedRecipientsController : BaseApiController
 {
     private readonly TrustedRecipientsControl control;

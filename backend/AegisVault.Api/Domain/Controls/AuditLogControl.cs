@@ -1,6 +1,8 @@
 using AegisVault.Api.Data.Interfaces.Audit;
 using AegisVault.Api.Domain.Entities.Audit;
 using AegisVault.Api.Domain.Services;
+using System.Net;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -13,19 +15,22 @@ public sealed class AuditLogControl
     private readonly iAuditSigningService signing;
     private readonly AuditCanonicalizer canonicalizer;
     private readonly ILogger<AuditLogControl> logger;
+    private readonly IHttpContextAccessor httpContextAccessor;
 
     public AuditLogControl(
         iAuditLogMapper auditLogMapper,
         iAuditHashingService hashing,
         iAuditSigningService signing,
         AuditCanonicalizer canonicalizer,
-        ILogger<AuditLogControl>? logger = null)
+        ILogger<AuditLogControl>? logger = null,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         this.auditLogMapper = auditLogMapper;
         this.hashing = hashing;
         this.signing = signing;
         this.canonicalizer = canonicalizer;
         this.logger = logger ?? NullLogger<AuditLogControl>.Instance;
+        this.httpContextAccessor = httpContextAccessor;
     }
 
     // AppendSafeAsync calls this from its catch so a failed audit write gets logged instead of
@@ -44,12 +49,21 @@ public sealed class AuditLogControl
         var sequence = (tip?.SequenceNo ?? 0) + 1;
         var previousHash = tip?.EntryHash;
         var payloadHash = hashing.Sha256Hex(canonicalizer.Payload(request.Metadata.Metadata));
-        var sourceIpHash = string.IsNullOrWhiteSpace(request.Metadata.SourceIp)
+        // FSR-6.2: most call sites don't thread the request context through, so fall back to
+        // the current HTTP request. background services have no HttpContext and stay null.
+        var httpContext = httpContextAccessor?.HttpContext;
+        var sourceIp = string.IsNullOrWhiteSpace(request.Metadata.SourceIp)
+            ? httpContext?.Connection.RemoteIpAddress?.ToString()
+            : request.Metadata.SourceIp;
+        var userAgent = string.IsNullOrWhiteSpace(request.Metadata.UserAgent)
+            ? httpContext?.Request.Headers.UserAgent.ToString()
+            : request.Metadata.UserAgent;
+        var sourceIpHash = string.IsNullOrWhiteSpace(sourceIp)
             ? null
-            : hashing.Sha256Hex(request.Metadata.SourceIp.Trim());
-        var userAgentHash = string.IsNullOrWhiteSpace(request.Metadata.UserAgent)
+            : hashing.Sha256Hex(sourceIp.Trim());
+        var userAgentHash = string.IsNullOrWhiteSpace(userAgent)
             ? null
-            : hashing.Sha256Hex(request.Metadata.UserAgent.Trim());
+            : hashing.Sha256Hex(userAgent.Trim());
         var entryMaterial = canonicalizer.Entry(
             sequence,
             request.Actor.ActorId,
@@ -82,7 +96,9 @@ public sealed class AuditLogControl
             EntryHash = entryHash,
             Ed25519Signature = signing.Sign(entryHash),
             SigningKeyId = signing.SigningKeyId,
-            SourceIp = null,
+                        SourceIp = string.IsNullOrWhiteSpace(sourceIp)
+                ? null
+                : IPAddress.TryParse(sourceIp.Trim(), out var parsedIp) ? parsedIp : null,
             SourceIpHash = sourceIpHash,
             UserAgentHash = userAgentHash,
             TimestampUtc = timestamp,

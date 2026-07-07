@@ -962,7 +962,7 @@ td a {
 .summary-list,
 .detail-list {
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto;
+  grid-template-columns: minmax(140px, max-content) minmax(0, 1fr);
   gap: var(--space-4);
   margin: 0;
 }
@@ -976,6 +976,12 @@ td a {
 .detail-list dd {
   margin: 0;
   font-weight: 700;
+}
+
+/* long unbreakable values (e.g. a full user-id UUID) wrap instead of overflowing the drawer */
+.detail-list dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .detail-list {

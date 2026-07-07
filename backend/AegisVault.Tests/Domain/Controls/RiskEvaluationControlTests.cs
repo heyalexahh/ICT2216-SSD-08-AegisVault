@@ -29,7 +29,7 @@ public class RiskEvaluationControlTests
     }
 
     private RiskEvaluationControl CreateControl()
-        => new(_systemParameters, _userThresholds, _writes, _recipients);
+        => new(_systemParameters, _userThresholds, _writes, _recipients, new FakeTransactionRecordMapper());
 
     private static TransactionRecord Record(decimal amount, string recipient) => new()
     {
@@ -99,7 +99,7 @@ public class RiskEvaluationControlTests
 
         var stored = Assert.Single(_writes.Inserted);
         Assert.Equal(evaluation.RiskEvaluationId, stored.RiskEvaluationId);
-        Assert.Equal("composite-rules-v2", stored.RuleVersion);
+        Assert.Equal("composite-rules-v3", stored.RuleVersion);
         Assert.Contains("untrustedRecipient", stored.ThresholdSnapshot);
     }
 }
