@@ -1253,7 +1253,20 @@ const riskParameterCodes = {
 
 function readThresholdValue(thresholds: UserRiskThresholdResponse["thresholds"], parameterCode: string, key: "effectiveValue" | "systemDefaultValue" | "minValue" | "maxValue", fallback: number) {
   const threshold = thresholds.find((item) => item.parameterCode === parameterCode);
-  const value = Number(threshold?.[key] ?? fallback);
+  const rawValue = (() => {
+    if (!threshold) return fallback;
+    switch (key) {
+      case "effectiveValue":
+        return threshold.effectiveValue;
+      case "systemDefaultValue":
+        return threshold.systemDefaultValue;
+      case "minValue":
+        return threshold.minValue;
+      case "maxValue":
+        return threshold.maxValue;
+    }
+  })();
+  const value = Number(rawValue ?? fallback);
   return Number.isFinite(value) ? value : fallback;
 }
 

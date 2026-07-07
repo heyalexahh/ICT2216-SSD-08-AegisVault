@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2, Shield } from "lucide-react";
 import { OtpInput } from "../../../components/auth/OtpInput";
@@ -16,17 +16,17 @@ export function LoginTotpPage() {
   const lastSubmittedCode = useRef<string | null>(null);
   const codeValue = code.join("");
 
-  const submitCode = useCallback(async () => {
-    if (codeValue.length !== 6) {
+  const submitCode = useCallback(async (value = codeValue) => {
+    if (value.length !== 6) {
       setError("Enter the six-digit code from your authenticator app.");
       return;
     }
-    if (isSubmitting || lastSubmittedCode.current === codeValue) return;
-    lastSubmittedCode.current = codeValue;
+    if (isSubmitting || lastSubmittedCode.current === value) return;
+    lastSubmittedCode.current = value;
     setError(null);
     setSubmitting(true);
     try {
-      const { user } = await completeTotpLogin(codeValue);
+      const { user } = await completeTotpLogin(value);
       const destination = user.role === Role.Administrator ? "/admin/dashboard" : user.role === Role.Auditor ? "/audit/overview" : "/app/dashboard";
       navigate(destination, { replace: true });
     } catch {
@@ -36,13 +36,18 @@ export function LoginTotpPage() {
     }
   }, [codeValue, completeTotpLogin, isSubmitting, navigate]);
 
-  useEffect(() => {
-    if (codeValue.length !== 6) {
+  function handleCodeChange(next: string[]) {
+    const nextValue = next.join("");
+    setCode(next);
+    setError(null);
+
+    if (nextValue.length !== 6) {
       lastSubmittedCode.current = null;
       return;
     }
-    void submitCode();
-  }, [codeValue, submitCode]);
+
+    void submitCode(nextValue);
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,7 +65,7 @@ export function LoginTotpPage() {
         <p className="muted">Enter the 6-digit code from your authenticator app</p>
         <label className="field totp-code-field">
           Verification code
-          <OtpInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={isSubmitting} />
+          <OtpInput value={code} onChange={handleCodeChange} disabled={isSubmitting} />
         </label>
         {isSubmitting && <div className="totp-loading" role="status" aria-live="polite"><Loader2 size={18} /> Verifying code...</div>}
         {error && <p className="alert" role="alert">{error}</p>}

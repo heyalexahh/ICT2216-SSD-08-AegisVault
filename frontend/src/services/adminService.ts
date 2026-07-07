@@ -180,7 +180,19 @@ interface UpdateSystemRiskParameterRequest {
 }
 
 function readRiskNumber(parameters: RiskParameterResponse[], parameterCode: string, key: "defaultValue" | "minValue" | "maxValue", fallback: number) {
-  const value = Number(parameters.find((parameter) => parameter.parameterCode === parameterCode)?.[key] ?? fallback);
+  const parameter = parameters.find((item) => item.parameterCode === parameterCode);
+  const rawValue = (() => {
+    if (!parameter) return fallback;
+    switch (key) {
+      case "defaultValue":
+        return parameter.defaultValue;
+      case "minValue":
+        return parameter.minValue;
+      case "maxValue":
+        return parameter.maxValue;
+    }
+  })();
+  const value = Number(rawValue ?? fallback);
   return Number.isFinite(value) ? value : fallback;
 }
 
