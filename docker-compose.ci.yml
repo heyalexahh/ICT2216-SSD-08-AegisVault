@@ -12,7 +12,6 @@ services:
       POSTGRES_DB: aegisvault
     volumes:
       - ./database/users_schema.sql:/docker-entrypoint-initdb.d/01_users_schema.sql:ro
-      - ./database/users_seed.sql:/docker-entrypoint-initdb.d/02_users_seed.sql:ro
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aegis -d aegisvault"]

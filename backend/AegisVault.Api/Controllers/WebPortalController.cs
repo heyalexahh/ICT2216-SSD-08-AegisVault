@@ -7,6 +7,7 @@ using AegisVault.Api.Data.Interfaces.App;
 using AegisVault.Api.Domain.Controls;
 using AegisVault.Api.Domain.Entities.App;
 using AegisVault.Api.Domain.Interfaces;
+using AegisVault.Api.Domain.Services;
 using AegisVault.Api.Services.App;
 using BCrypt.Net;
 using Microsoft.AspNetCore.Authorization;
@@ -30,6 +31,7 @@ namespace AegisVault.Api.Controllers
         private readonly UserAccountControl _accountControl;
         private readonly AccountRecoveryControl _recoveryControl;
         private readonly iUserCredentialMapper _credentialMapper;
+        private readonly iPwnedPasswordClient _pwnedPasswordClient;
         private readonly AuditLogControl? _auditLogControl;
         private readonly iNotificationSender _notification;
 
@@ -39,6 +41,7 @@ namespace AegisVault.Api.Controllers
             UserAccountControl accountControl,
             AccountRecoveryControl recoveryControl,
             iUserCredentialMapper credentialMapper,
+            iPwnedPasswordClient pwnedPasswordClient,
             iNotificationSender notification,
             AuditLogControl? auditLogControl = null)
         {
@@ -47,6 +50,7 @@ namespace AegisVault.Api.Controllers
             _accountControl = accountControl;
             _recoveryControl = recoveryControl;
             _credentialMapper = credentialMapper;
+            _pwnedPasswordClient = pwnedPasswordClient;
             _notification = notification;
             _auditLogControl = auditLogControl;
         }
@@ -69,6 +73,10 @@ namespace AegisVault.Api.Controllers
             if (!IsValidPassword(request.Password))
             {
                 return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
+            if (await _pwnedPasswordClient.IsPwnedAsync(request.Password))
+            {
+                return BadRequest(new { Error = PasswordBreachedMessage });
             }
             try
             {
@@ -194,6 +202,10 @@ namespace AegisVault.Api.Controllers
             if (!IsValidPassword(request.NewPassword))
             {
                 return BadRequest(new { Error = PasswordRequirementsMessage });
+            }
+            if (await _pwnedPasswordClient.IsPwnedAsync(request.NewPassword))
+            {
+                return BadRequest(new { Error = PasswordBreachedMessage });
             }
             // same guessing cap as verify-reset-code, since this endpoint also checks a code
             if (await _recoveryControl.IsRecoveryVerificationThrottledAsync(request.Email))
@@ -408,6 +420,10 @@ namespace AegisVault.Api.Controllers
             {
                 return BadRequest(new { Error = PasswordRequirementsMessage });
             }
+            if (await _pwnedPasswordClient.IsPwnedAsync(request.NewPassword))
+            {
+                return BadRequest(new { Error = PasswordBreachedMessage });
+            }
             var success = await _authControl.ChangePasswordAsync(userId.Value, request.OldPassword, request.NewPassword);
             if (!success)
             {
@@ -595,6 +611,11 @@ namespace AegisVault.Api.Controllers
         // NFSR-1.1: server-side password gate, the frontend rules are just a UX hint
         private const string PasswordRequirementsMessage =
             "Password must be 12–128 characters, include uppercase, lowercase, a digit, and a symbol, and must not be a commonly-known password.";
+
+        // SFR-1.3: distinct message for a password that passes the rules but appears in a known
+        // breach corpus (via HIBP). Kept separate so the user knows to pick a different one.
+        private const string PasswordBreachedMessage =
+            "This password has appeared in a known data breach. Please choose a different password.";
 
         // SFR-1.3: small denylist of weak passwords that still pass the class rules.
         // real production would use the Pwned Passwords API instead
