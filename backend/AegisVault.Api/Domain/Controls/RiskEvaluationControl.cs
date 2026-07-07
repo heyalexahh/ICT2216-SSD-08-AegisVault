@@ -8,22 +8,27 @@ public class RiskEvaluationControl
 {
     private const string MediumRiskThreshold = "MEDIUM_RISK_THRESHOLD";
     private const string HighValueTransactionThreshold = "HIGH_VALUE_TRANSACTION_THRESHOLD";
+    private const string RepeatedTransactionCount = "REPEATED_TRANSACTION_COUNT";
+    private const string RepeatedActivityWindowHours = "REPEATED_ACTIVITY_WINDOW_HOURS";
 
     private readonly iSystemRiskParametersReadMapper systemRiskParametersReadMapper;
     private readonly iUserRiskThresholdReadMapper userRiskThresholdReadMapper;
     private readonly iRiskEvaluationWriteMapper riskEvaluationWriteMapper;
     private readonly iTrustedRecipientMapper trustedRecipientMapper;
+    private readonly iTransactionRecordMapper transactionRecordMapper;
 
     public RiskEvaluationControl(
         iSystemRiskParametersReadMapper systemRiskParametersReadMapper,
         iUserRiskThresholdReadMapper userRiskThresholdReadMapper,
         iRiskEvaluationWriteMapper riskEvaluationWriteMapper,
-        iTrustedRecipientMapper trustedRecipientMapper)
+        iTrustedRecipientMapper trustedRecipientMapper,
+        iTransactionRecordMapper transactionRecordMapper)
     {
         this.systemRiskParametersReadMapper = systemRiskParametersReadMapper;
         this.userRiskThresholdReadMapper = userRiskThresholdReadMapper;
         this.riskEvaluationWriteMapper = riskEvaluationWriteMapper;
         this.trustedRecipientMapper = trustedRecipientMapper;
+        this.transactionRecordMapper = transactionRecordMapper;
     }
 
     // FR-4.2/FR-4.3: classify every transaction LOW/MEDIUM/HIGH/CRITICAL. rules add reasons
@@ -72,6 +77,22 @@ public class RiskEvaluationControl
             }
         }
 
+        // rule 3 (FR-4.2): repeated high-value activity in a short window escalates one tier
+        var repeatCount = (int)GetThreshold(effectiveThresholds, RepeatedTransactionCount, 3m);
+        var windowHours = GetThreshold(effectiveThresholds, RepeatedActivityWindowHours, 24m);
+        var repeatedHighValue = false;
+        if (record.Amount >= high && repeatCount > 0)
+        {
+            var since = DateTimeOffset.UtcNow.AddHours((double)-windowHours);
+            var recent = await transactionRecordMapper.CountRecentHighValueAsync(userId, high, since, cancellationToken);
+            repeatedHighValue = recent >= repeatCount;   // the record just inserted counts itself
+            if (repeatedHighValue)
+            {
+                riskLevel = Escalate(riskLevel);
+                reasons.Add($"{recent} high-value transactions within {windowHours}h meets the repeated-activity threshold ({repeatCount}).");
+            }
+        }
+
         var baseScore = riskLevel switch
         {
             RiskLevel.CRITICAL => 95m,
@@ -86,14 +107,17 @@ public class RiskEvaluationControl
             TransactionId = record.TransactionId,
             RiskLevel = riskLevel,
             RiskScore = Math.Min(100m, baseScore + (untrustedRecipient ? 5m : 0m)),
-            RuleVersion = "composite-rules-v2",
+            RuleVersion = "composite-rules-v3",
             ReasonSummary = string.Join(' ', reasons),
             ThresholdSnapshot = JsonSerializer.Serialize(new
             {
                 mediumRiskThreshold = medium,
                 highValueTransactionThreshold = high,
                 criticalRiskThreshold = critical,
-                untrustedRecipient
+                untrustedRecipient,
+                repeatedHighValue,
+                repeatCount,
+                windowHours
             }),
             IsCurrent = true,
             EvaluatedAt = DateTimeOffset.UtcNow

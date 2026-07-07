@@ -19,17 +19,20 @@ public class BlockExplorerImportControl
     private readonly iWalletProfileMapper walletProfileMapper;
     private readonly IHttpClientFactory httpClientFactory;
     private readonly IConfiguration configuration;
+    private readonly RiskEvaluationControl riskEvaluationControl;
 
     public BlockExplorerImportControl(
         iBlockExplorerImportMapper blockExplorerImportMapper,
         iWalletProfileMapper walletProfileMapper,
         IHttpClientFactory httpClientFactory,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        RiskEvaluationControl riskEvaluationControl)
     {
         this.blockExplorerImportMapper = blockExplorerImportMapper;
         this.walletProfileMapper = walletProfileMapper;
         this.httpClientFactory = httpClientFactory;
         this.configuration = configuration;
+        this.riskEvaluationControl = riskEvaluationControl;
     }
 
     public async Task<ImportBatchResponse> CreateImportBatchAsync(
@@ -124,6 +127,11 @@ public class BlockExplorerImportControl
 
         foreach (var transaction in fetched)
         {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(transaction.To ?? "", "^0x[0-9a-fA-F]{40}$"))
+            {
+                continue;   // skip malformed rows from the external API rather than storing them
+            }
+
             if (existing.Contains(transaction.Hash) || !seen.Add(transaction.Hash))
             {
                 continue;
@@ -150,6 +158,12 @@ public class BlockExplorerImportControl
         if (toInsert.Count > 0)
         {
             await blockExplorerImportMapper.AddTransactionsAsync(toInsert, cancellationToken);
+
+            // SFR-4.3: imported records go through the same risk evaluation as manual submits
+            foreach (var record in toInsert)
+            {
+                await riskEvaluationControl.CreateRiskEvaluationAsync(record, wallet.UserId, cancellationToken);
+            }
         }
 
         return toInsert.Count;

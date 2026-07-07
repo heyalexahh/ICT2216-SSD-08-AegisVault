@@ -47,4 +47,11 @@ public class TransactionRecordMapper : iTransactionRecordMapper
         record.UpdatedAt = DateTimeOffset.UtcNow;
         await context.SaveChangesAsync(cancellationToken);
     }
+
+    public Task<int> CountRecentHighValueAsync(Guid userId, decimal minAmount, DateTimeOffset since, CancellationToken ct)
+    => context.TransactionRecords
+        .AsNoTracking()
+        .CountAsync(t => t.SubmittedByUserId == userId
+                      && t.Amount >= minAmount
+                      && t.CreatedAt >= since, ct);
 }

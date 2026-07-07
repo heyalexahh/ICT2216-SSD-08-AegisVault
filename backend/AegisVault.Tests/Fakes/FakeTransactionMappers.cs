@@ -36,6 +36,11 @@ public class FakeTransactionRecordMapper : iTransactionRecordMapper
         }
         return Task.CompletedTask;
     }
+
+    public Task<int> CountRecentHighValueAsync(Guid userId, decimal minAmount, DateTimeOffset since, CancellationToken cancellationToken)
+        => Task.FromResult(Store.Count(r => r.SubmittedByUserId == userId
+                                         && r.Amount >= minAmount
+                                         && r.CreatedAt >= since));
 }
 
 // In-memory iTransactionApprovalMapper.
