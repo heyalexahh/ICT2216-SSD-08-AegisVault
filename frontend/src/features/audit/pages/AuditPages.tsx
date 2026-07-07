@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { LoadingSkeleton, Toast } from "../../../components/common/Feedback";
 import { StaggeredCards } from "../../../components/common/Motion";
+import { SecuritySettingsPage } from "../../security/SecuritySettingsPage";
 import { auditService } from "../../../services/appServices";
 import { SeverityLevel, type AuditEvent } from "../../../types/domain";
 
@@ -420,8 +421,9 @@ export function ChainIntegrityPage() {
   const [state, setState] = useState<"idle" | "in-progress" | "completed">("idle");
   const [progress, setProgress] = useState(0);
   const [scope, setScope] = useState("Entire Chain");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [firstSequenceNo, setFirstSequenceNo] = useState("");
+  const [lastSequenceNo, setLastSequenceNo] = useState("");
+  const [scopeError, setScopeError] = useState<string | null>(null);
   const [summary, setSummary] = useState<Awaited<ReturnType<typeof auditService.getIntegritySummary>> | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof auditService.runVerification>> | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -455,12 +457,28 @@ export function ChainIntegrityPage() {
       return;
     }
     setProgress(0);
+    setScopeError(null);
+    const customFirstSequenceNo = Number(firstSequenceNo);
+    const customLastSequenceNo = Number(lastSequenceNo);
+    if (scope === "Custom Range") {
+      if (!firstSequenceNo.trim() || !lastSequenceNo.trim()) {
+        setScopeError("Enter both first and last sequence numbers.");
+        return;
+      }
+      if (!Number.isInteger(customFirstSequenceNo) || !Number.isInteger(customLastSequenceNo) || customFirstSequenceNo < 1 || customLastSequenceNo < 1) {
+        setScopeError("Sequence numbers must be positive whole numbers.");
+        return;
+      }
+      if (customFirstSequenceNo > customLastSequenceNo) {
+        setScopeError("First sequence number must be less than or equal to last sequence number.");
+        return;
+      }
+    }
     setState("in-progress");
-    const scopeType = scope === "New Since Last" ? "NEW_SINCE_LAST" : scope === "Custom Range" ? "CUSTOM_RANGE" : scope === "Date Range" ? "DATE_RANGE" : "ENTIRE_CHAIN";
     const verification = await auditService.runVerification({
-      scopeType,
-      from: scope === "Date Range" && dateFrom ? new Date(`${dateFrom}T00:00:00`).toISOString() : null,
-      to: scope === "Date Range" && dateTo ? new Date(`${dateTo}T23:59:59`).toISOString() : null,
+      scopeType: scope === "Custom Range" ? "CUSTOM_RANGE" : "ENTIRE_CHAIN",
+      firstSequenceNo: scope === "Custom Range" ? customFirstSequenceNo : null,
+      lastSequenceNo: scope === "Custom Range" ? customLastSequenceNo : null,
     });
     setResult(verification);
     setProgress(100);
@@ -476,8 +494,12 @@ export function ChainIntegrityPage() {
     <div className="audit-narrow-page chain-integrity-page">
       <section className="panel chain-scope-card">
         <h2><Shield size={22} /> Verification Scope</h2>
-        <div className="chain-tabs">{["Entire Chain", "New Since Last", "Custom Range", "Date Range"].map((tab) => <button className={scope === tab ? "active" : ""} type="button" key={tab} onClick={() => setScope(tab)}>{tab}</button>)}</div>
-        {scope === "Date Range" && <div className="chain-date-range"><DatePickerButton label="From date" value={dateFrom} onChange={setDateFrom} /><DatePickerButton label="To date" value={dateTo} onChange={setDateTo} /></div>}
+        <div className="chain-tabs d2-scope-tabs">{["Entire Chain", "Custom Range"].map((tab) => <button className={scope === tab ? "active" : ""} type="button" key={tab} onClick={() => { setScope(tab); setScopeError(null); }}>{tab}</button>)}</div>
+        {scope === "Custom Range" && <div className="chain-custom-range">
+          <label>First sequence number<input className="dark-select" type="number" min="1" value={firstSequenceNo} onChange={(event) => { setFirstSequenceNo(event.target.value); setScopeError(null); }} /></label>
+          <label>Last sequence number<input className="dark-select" type="number" min="1" value={lastSequenceNo} onChange={(event) => { setLastSequenceNo(event.target.value); setScopeError(null); }} /></label>
+        </div>}
+        {scopeError && <p className="field-error chain-scope-error" role="alert">{scopeError}</p>}
         {state === "idle" && <div className="chain-summary chain-state-card"><h3>Pre-Verification Summary</h3><div>{[
           `Entries to Verify|${formatCount(summary.totalEntries)}`,
           `First Sequence|${displaySequence(summary.firstSequence)}`,
@@ -561,13 +583,7 @@ export function ExportEvidencePage() {
 }
 
 export function AuditorSecuritySettingsPage() {
-  return (
-    <div className="security-settings-page auditor-security">
-      <section className="settings-section"><div className="settings-heading"><span><Shield /></span><div><h2>Auditor Security Settings</h2><p>Read-only access protection and session controls.</p></div></div><div className="authenticator-status"><div><strong>Authenticator App</strong><p>TOTP authentication is active and required for evidence export.</p></div><span className="wallet-status active">Active</span></div></section>
-      <section className="settings-section"><div className="settings-heading"><span><Eye /></span><div><h2>Access Preferences</h2><p>Audit screens remain read-only. Sensitive values are masked by default.</p></div></div><div className="privacy-card"><label className="privacy-toggle-row"><span><strong>Mask actor identifiers</strong><small>Truncate actor IDs in audit tables</small></span><input type="checkbox" defaultChecked /></label><label className="privacy-toggle-row"><span><strong>Require re-auth before export</strong><small>Prompt before evidence generation</small></span><input type="checkbox" defaultChecked /></label></div></section>
-      <section className="settings-section"><div className="settings-heading"><span><Database /></span><div><h2>Active Sessions</h2><p>Devices currently signed in to your auditor account.</p></div></div><div className="session-card-grid"><article className="session-card"><div><Eye size={16} /><strong>Chrome 125</strong><span>Current</span></div><p>Windows 11</p><p>Singapore (approx.)</p><footer><span>Now</span></footer></article><article className="session-card"><div><Eye size={16} /><strong>Safari 17</strong></div><p>macOS Sonoma</p><p>Singapore (approx.)</p><footer><span>1d ago</span><button>Revoke</button></footer></article></div></section>
-    </div>
-  );
+  return <SecuritySettingsPage />;
 }
 
 function AuditMetric({ title, value, detail, icon, chip, tone = "success" }: { title: string; value: string; detail: string; icon: ReactNode; chip: string; tone?: "success" | "danger" | "warning" | "pink" | "info" }) {

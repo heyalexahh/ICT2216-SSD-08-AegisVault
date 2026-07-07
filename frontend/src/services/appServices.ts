@@ -61,7 +61,7 @@ export const userDashboardService = {
 };
 
 // vitest keeps using fixtures so tests stay offline, dev/prod hit the real API
-const isTestEnv = import.meta.env.MODE === "test";
+const isTestEnv = import.meta.env.MODE === "test" || import.meta.env.VITE_USE_MOCK_API === "true";
 
 interface WalletProfileApi {
   walletProfileId: string;
