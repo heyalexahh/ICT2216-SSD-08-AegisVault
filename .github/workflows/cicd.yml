@@ -54,13 +54,20 @@ jobs:
           docker build -t "$IMG:${{ steps.vars.outputs.sha }}" -t "$IMG:latest" ${{ matrix.context }}
 
       - name: Install Trivy
+        env:
+          # contrib/install.sh was removed upstream, so pin the release and verify its SHA-256 instead
+          # of running an install script - reproducible, and nothing unverified executes on the runner.
+          TRIVY_VERSION: "0.72.0"
         run: |
-          # Pull the installer from a fixed commit (v0.72.0), not the `main` branch - if someone
-          # re-points main, that's arbitrary code running on our runner. Download then run as a
-          # separate step so it isn't a curl|bash one-liner either.
-          curl -sfL -o /tmp/install-trivy.sh \
-            https://raw.githubusercontent.com/aquasecurity/trivy/8a32853686209a428179bb3a1688802b25691564/contrib/install.sh
-          sh /tmp/install-trivy.sh -b /usr/local/bin
+          cd /tmp
+          asset="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          curl -sfL -o "$asset" "$base/$asset"
+          curl -sfL -o trivy_checksums.txt "$base/trivy_${TRIVY_VERSION}_checksums.txt"
+          grep -F "$asset" trivy_checksums.txt | sha256sum -c -
+          tar -xzf "$asset" trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+          trivy --version
 
       - name: Trivy image scan ${{ matrix.name }} — blocks deploy on fixable High/Critical (FSR-7.2)
         run: |
