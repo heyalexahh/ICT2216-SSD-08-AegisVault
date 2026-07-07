@@ -56,6 +56,7 @@ services:
       Email__Password: "${SMTP_PASSWORD}"
       Email__FromAddress: "${SMTP_FROM_ADDRESS}"
       Email__FromName: "${SMTP_FROM_NAME:-AegisVault}"
+      ETHERSCAN_API_KEY: "${ETHERSCAN_API_KEY}"
     volumes:
       # Persist Data Protection keys across rebuilds so encrypted TOTP secrets stay decryptable.
       - dp_keys:/var/aegis/dp-keys
