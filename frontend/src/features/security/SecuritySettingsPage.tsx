@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Copy, Eye, Globe2, LockKeyhole, Shield, Smartphone, UserRound } from "lucide-react";
+import { Copy, Eye, EyeOff, Globe2, LockKeyhole, Shield, Smartphone, UserRound } from "lucide-react";
 import { Toast } from "../../components/common/Feedback";
 import { settingsService, type AccountProfile, type ActiveSession, type PrivacySettings, type TotpSetupPayload } from "../../services/settingsService";
 import { useAuth } from "../../state/useAuth";
@@ -283,7 +283,23 @@ function SettingsSection({ icon, title, subtitle, children }: { icon: ReactNode;
 }
 
 function PasswordInput({ label, value, onChange, autoComplete }: { label: string; value: string; onChange: (value: string) => void; autoComplete?: string }) {
-  return <label>{label}<div className="security-password-field"><input type="password" autoComplete={autoComplete} value={value} onChange={(event) => onChange(event.target.value)} /><Eye size={17} /></div></label>;
+  const [show, setShow] = useState(false);
+  return (
+    <label>{label}
+      <div className="security-password-field">
+        <input type={show ? "text" : "password"} autoComplete={autoComplete} value={value} onChange={(event) => onChange(event.target.value)} />
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={show ? "Hide password" : "Show password"}
+          aria-pressed={show}
+          onClick={() => setShow((previous) => !previous)}
+        >
+          {show ? <EyeOff size={17} /> : <Eye size={17} />}
+        </button>
+      </div>
+    </label>
+  );
 }
 
 function SessionCard({ session, onRevoke }: { session: { browser: string; os: string; location: string; time: string; current: boolean }; onRevoke: () => void }) {

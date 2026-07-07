@@ -65,10 +65,30 @@ function actionLabel(action: AdminActionKind) {
 
 function UserActionMenu({ user, onAction }: { user: AdminUser; onAction: (action: AdminActionKind, user: AdminUser) => void }) {
   const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const actions = getAvailableActions(user);
+
+  // Close on outside click or Escape so menus don't stay open and overlap each other. Clicking
+  // another row's trigger counts as an outside click here, so only one menu is ever open.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
-    <div className="action-menu">
-      <button type="button" className="icon-button" aria-label={`Actions for ${user.displayName}`} onClick={() => setOpen((value) => !value)}>
+    <div className="action-menu" ref={menuRef}>
+      <button type="button" className="icon-button" aria-label={`Actions for ${user.displayName}`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <MoreVertical size={18} />
       </button>
       {open && (
