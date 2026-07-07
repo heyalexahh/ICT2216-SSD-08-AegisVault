@@ -10,4 +10,5 @@ public interface iTransactionRecordMapper
     Task<IReadOnlyList<TransactionRecord>> FindTransactionsByUserIdAsync(Guid userId, CancellationToken cancellationToken);
     Task<IReadOnlyList<TransactionRecord>> FindTransactionsByWalletProfileIdAsync(Guid walletProfileId, CancellationToken cancellationToken);
     Task UpdateTransactionStatusAsync(Guid transactionId, TransactionStatus status, CancellationToken cancellationToken);
+    Task<int> CountRecentHighValueAsync(Guid userId, decimal minAmount, DateTimeOffset since, CancellationToken ct);
 }

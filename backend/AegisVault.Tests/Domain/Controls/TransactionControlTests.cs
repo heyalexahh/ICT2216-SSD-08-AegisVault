@@ -24,7 +24,8 @@ public class TransactionControlTests
             new FakeSystemRiskParametersMapper(),
             new FakeUserRiskThresholdMapper(),
             new FakeRiskEvaluationWriteMapper(),
-            new FakeTrustedRecipientMapper());
+            new FakeTrustedRecipientMapper(),
+            _transactions);
         return new TransactionControl(_transactions, _riskRead, _wallets, riskControl, _reauth, _notifications);
     }
 
