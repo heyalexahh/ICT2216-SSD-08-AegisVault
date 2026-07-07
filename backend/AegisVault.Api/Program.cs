@@ -56,6 +56,31 @@ auditDbDataSourceBuilder.MapEnum<AuditExportStatus>("audit.export_status");
 auditDbDataSourceBuilder.MapEnum<AuditVerificationResult>("audit.verification_result");
 var auditDbDataSource = auditDbDataSourceBuilder.Build();
 
+// SFR-7.7: separate SELECT-only connection for auditor reads. Falls back to the writer
+// connection when AuditReaderDb isn't configured (unit tests / bare dotnet run).
+var auditReaderConn = builder.Configuration.GetConnectionString("AuditReaderDb")
+    ?? builder.Configuration.GetConnectionString("AuditDb");
+var auditReaderDataSourceBuilder = new NpgsqlDataSourceBuilder(auditReaderConn);
+auditReaderDataSourceBuilder.EnableUnmappedTypes();
+auditReaderDataSourceBuilder.MapEnum<AuditEventType>("audit.event_type");
+auditReaderDataSourceBuilder.MapEnum<AuditSeverity>("audit.severity");
+auditReaderDataSourceBuilder.MapEnum<AuditTargetType>("audit.target_type");
+auditReaderDataSourceBuilder.MapEnum<AuditExportFormat>("audit.export_format");
+auditReaderDataSourceBuilder.MapEnum<AuditExportStatus>("audit.export_status");
+auditReaderDataSourceBuilder.MapEnum<AuditVerificationResult>("audit.verification_result");
+var auditReaderDataSource = auditReaderDataSourceBuilder.Build();
+
+builder.Services.AddDbContext<AuditReaderDbContext>(options =>
+    options.UseNpgsql(auditReaderDataSource, npgsqlOptions =>
+    {
+        npgsqlOptions.MapEnum<AuditEventType>("event_type", "audit");
+        npgsqlOptions.MapEnum<AuditSeverity>("severity", "audit");
+        npgsqlOptions.MapEnum<AuditTargetType>("target_type", "audit");
+        npgsqlOptions.MapEnum<AuditExportFormat>("export_format", "audit");
+        npgsqlOptions.MapEnum<AuditExportStatus>("export_status", "audit");
+        npgsqlOptions.MapEnum<AuditVerificationResult>("verification_result", "audit");
+    }));
+    
 // EF's MapEnum wants the schema as a separate arg here. dotted names like
 // "audit.event_type" break the generated SQL casts with 42704 "type does not exist"
 builder.Services.AddDbContext<AuditDbContext>(options =>

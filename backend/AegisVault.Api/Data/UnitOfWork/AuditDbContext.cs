@@ -10,6 +10,12 @@ public class AuditDbContext : DbContext
     {
     }
 
+    // lets AuditReaderDbContext reuse the full model with its own (read-only role) connection
+    protected AuditDbContext(DbContextOptions options)
+        : base(options)
+    {
+    }
+    
     public DbSet<AuditAnchor> AuditAnchors => Set<AuditAnchor>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<AuditLogReview> AuditLogReviews => Set<AuditLogReview>();
