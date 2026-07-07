@@ -20,6 +20,17 @@ export interface ApiRequestOptions<TBody> {
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "";
 
+// FSR-2.3: the CSRF cookie is HttpOnly, so we can't read it from document.cookie. The backend hands
+// the current token back in the X-CSRF-Token response header on every /api response; we cache it here
+// and echo it on unsafe requests. Login/verify-totp/`/me` responses all carry it, so it's populated
+// before any protected mutation is possible.
+let csrfToken: string | null = null;
+
+function captureCsrfToken(response: Response): void {
+  const token = response.headers.get("X-CSRF-Token");
+  if (token) csrfToken = token;
+}
+
 // these return 401 normally (wrong TOTP etc), don't fire the session-expired redirect or the auth pages loop
 const AUTH_PATHS_ALLOWED_401 = [
   "/api/WebPortal/login",
@@ -40,11 +51,10 @@ export async function apiRequest<TResponse, TBody = unknown>(
   options: ApiRequestOptions<TBody> = {},
 ): Promise<TResponse> {
   const method = options.method ?? "GET";
-  // FSR-2.3: echo the aegis_csrf cookie in a header on unsafe methods
+  // FSR-2.3: echo the cached CSRF token in a header on unsafe methods
   const csrfHeader: Record<string, string> = {};
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-    const token = document.cookie.split("; ").find((row) => row.startsWith("aegis_csrf="))?.split("=")[1];
-    if (token) csrfHeader["X-CSRF-Token"] = token;
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && csrfToken) {
+    csrfHeader["X-CSRF-Token"] = csrfToken;
   }
   const response = await fetch(`${apiBaseUrl}${path}`, {
     method,
@@ -58,6 +68,7 @@ export async function apiRequest<TResponse, TBody = unknown>(
     },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
+  captureCsrfToken(response);
 
   const correlationId =
     response.headers.get("x-correlation-id") ?? response.headers.get("x-request-id") ?? undefined;
@@ -102,6 +113,7 @@ export async function apiFileRequest(path: string): Promise<{ blob: Blob; filena
     credentials: "include",
     headers: { Accept: "application/json" },
   });
+  captureCsrfToken(response);
 
   if (!response.ok) {
     if (response.status === 401 && !AUTH_PATHS_ALLOWED_401.includes(path)) {

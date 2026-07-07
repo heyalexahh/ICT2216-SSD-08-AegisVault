@@ -19,9 +19,24 @@ export function AuthenticatedRoute() {
 }
 
 export function RoleRoute({ allowedRoles }: { allowedRoles: Role[] }) {
-  const { role } = useAuth();
+  const { role, verified } = useAuth();
+  // Don't render a role-gated area on an unconfirmed role — otherwise a tampered localStorage role
+  // could flash the admin shell before the server (/me) corrects it. Wait for confirmation first.
+  if (!verified) return <RouteVerifying />;
   if (!role || !allowedRoles.includes(role)) {
     return <Navigate to="/access-denied" replace />;
   }
   return <Outlet />;
+}
+
+function RouteVerifying() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{ display: "flex", minHeight: "60vh", alignItems: "center", justifyContent: "center" }}
+    >
+      Loading…
+    </div>
+  );
 }

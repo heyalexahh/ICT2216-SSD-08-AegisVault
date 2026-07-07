@@ -98,6 +98,14 @@ export const authService = {
     return { mustCompleteSetup: response.mustCompleteSetup === true };
   },
 
+  // Authoritative session/role from the server. The backend derives role from the signed JWT
+  // session (not from anything the client sends), so this is the source of truth used to confirm
+  // — and correct — a role hydrated from tamperable localStorage.
+  async getCurrentUser(): Promise<CurrentUser> {
+    const response = await apiRequest<LoginResponseUser>("/api/WebPortal/me");
+    return toCurrentUser(response);
+  },
+
   async verifyLoginTotp(code: string): Promise<TotpVerifyResult> {
     const response = await apiRequest<LoginResponse, { Code: string }>("/api/WebPortal/verify-totp", {
       method: "POST",

@@ -9,6 +9,7 @@ export function SecuritySettingsPage() {
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [profileError, setProfileError] = useState(false);
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
+  const [sessionsError, setSessionsError] = useState(false);
   const [privacy, setPrivacy] = useState<PrivacySettings>(() => settingsService.loadPrivacySettings());
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -19,7 +20,9 @@ export function SecuritySettingsPage() {
 
   useEffect(() => {
     void settingsService.getProfile().then(setProfile).catch(() => setProfileError(true));
-    void settingsService.getSessions().then(setSessions);
+    void settingsService.getSessions()
+      .then((result) => { setSessions(result); setSessionsError(false); })
+      .catch(() => setSessionsError(true));
   }, []);
 
   function updatePrivacy(next: PrivacySettings) {
@@ -117,9 +120,15 @@ export function SecuritySettingsPage() {
       </SettingsSection>
 
       <SettingsSection icon={<Globe2 size={19} />} title="Active Sessions" subtitle="Devices currently signed in to your account.">
-        <div className="session-card-grid">
-          {sessions.map((session) => <SessionCard session={{ browser: session.browser, os: session.operatingSystem, location: session.approximateLocation, time: session.lastActive, current: session.current }} onRevoke={() => void handleRevokeSession(session.id)} key={session.id} />)}
-        </div>
+        {sessionsError ? (
+          <p className="danger-text">Couldn't load your active sessions. Refresh the page or try again later.</p>
+        ) : sessions.length === 0 ? (
+          <p className="muted">No active sessions found.</p>
+        ) : (
+          <div className="session-card-grid">
+            {sessions.map((session) => <SessionCard session={{ browser: session.browser, os: session.operatingSystem, location: session.approximateLocation, time: session.lastActive, current: session.current }} onRevoke={() => void handleRevokeSession(session.id)} key={session.id} />)}
+          </div>
+        )}
       </SettingsSection>
 
       {totpModal === "replace" && (
