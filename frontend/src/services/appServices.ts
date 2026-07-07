@@ -295,6 +295,7 @@ interface TransactionApi {
   riskLevel: string | null;
   riskScore: number | null;
   pendingReauthChallengeId: string | null;
+  sourceType: "MANUAL" | "BLOCK_EXPLORER_IMPORT";
 }
 
 export interface SubmitTransactionInput {
@@ -356,7 +357,7 @@ function toTransactionRecord(tx: TransactionApi): TransactionRecord {
     network: networkLabel(tx.networkType),
     risk: riskFromTransaction(tx),
     approvalStatus: approvalStatusFromStatus(tx.transactionStatus),
-    source: "Manual", // backend doesn't expose sourceType yet
+        source: tx.sourceType === "BLOCK_EXPLORER_IMPORT" ? "Import" : "Manual",
     hash: tx.transactionHash ?? "—",
   };
 }
