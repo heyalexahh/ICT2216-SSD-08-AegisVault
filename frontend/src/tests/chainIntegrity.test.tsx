@@ -111,4 +111,31 @@ describe("ChainIntegrityPage D2 scopes", () => {
     await user.click(await screen.findByRole("button", { name: /start verification/i }));
     expect(await screen.findByText(/integrity issue detected/i)).toBeInTheDocument();
   });
+
+  it("adds a completed verification to history immediately", async () => {
+    mockBackend();
+    const user = userEvent.setup();
+    render(<ChainIntegrityPage />);
+
+    await user.click(await screen.findByRole("button", { name: /start verification/i }));
+
+    expect(await screen.findByText(/chain integrity confirmed/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /verification history/i })).toBeInTheDocument();
+    expect(screen.getAllByText("VER-TEST").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Passed")).toBeInTheDocument();
+  });
+
+  it("returns to an actionable state when backend verification fails", async () => {
+    vi.spyOn(auditService, "getIntegritySummary").mockResolvedValue(summary);
+    vi.spyOn(auditService, "getVerificationHistory").mockResolvedValue([]);
+    vi.spyOn(auditService, "runVerification").mockRejectedValue(new Error("Verification service unavailable."));
+    const user = userEvent.setup();
+    render(<ChainIntegrityPage />);
+
+    await user.click(await screen.findByRole("button", { name: /start verification/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/verification service unavailable/i);
+    expect(screen.getByRole("button", { name: /start verification/i })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /verifying/i })).not.toBeInTheDocument();
+  });
 });

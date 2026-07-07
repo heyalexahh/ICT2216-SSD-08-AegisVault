@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, LoadingSkeleton, Toast } from "../../../compone
 import { StaggeredCards } from "../../../components/common/Motion";
 import { PageSection } from "../../../components/common/SkeletonPrimitives";
 import { recipientService, transactionService, userDashboardService, userRiskSettingsService, walletService, type UserRiskThresholdResponse, type WalletVerificationResult } from "../../../services/appServices";
-import { NotificationCategory, RiskLevel, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
+import { NotificationCategory, RiskLevel, type AppNotification, type TransactionRecord, type TrustedRecipient, type WalletProfile } from "../../../types/domain";
 import { StatusBadge } from "../../../components/common/StatusBadge";
 import { notificationService } from "../../../services/appServices";
 import { useAuth } from "../../../state/useAuth";
@@ -61,13 +61,20 @@ function buildDailyActivity(transactions: TransactionRecord[], mode: ActivityMod
 
 export function UserDashboardPage() {
   const [data, setData] = useState<Awaited<ReturnType<typeof userDashboardService.getDashboard>> | null>(null);
+  const [securityNotifications, setSecurityNotifications] = useState<AppNotification[]>([]);
   const [activityMode, setActivityMode] = useState<ActivityMode>("count");
   useEffect(() => { void userDashboardService.getDashboard().then(setData); }, []);
+  useEffect(() => {
+    void notificationService.getNotifications()
+      .then((items) => setSecurityNotifications(items.filter((item) => item.category === NotificationCategory.AccountSecurity || item.category === NotificationCategory.WalletRecipients || item.category === NotificationCategory.System).slice(0, 3)))
+      .catch(() => setSecurityNotifications([]));
+  }, []);
   if (!data) return <LoadingSkeleton rows={6} />;
   const spentThisMonth = data.metrics.spentThisMonth.toLocaleString(undefined, { maximumFractionDigits: 2 });
   const dailyActivity = buildDailyActivity(data.transactions, activityMode);
   const maxDailyActivity = Math.max(...dailyActivity.map((day) => day.value), 1);
   const activityAxis = [maxDailyActivity, maxDailyActivity * (2 / 3), maxDailyActivity * (1 / 3), 0];
+  const recentSecurityItems = securityNotifications.length > 0 ? securityNotifications : data.alerts.slice(0, 3);
 
   return (
     <div className="user-dashboard-page">
@@ -167,15 +174,16 @@ export function UserDashboardPage() {
             <strong>{spentThisMonth} <small>USD</small></strong>
           </div>
           <span className="rail-icon"><ArrowUpRight size={18} /></span>
-          <div className="rail-sparkline green" aria-hidden="true" />
         </section>
 
         <section className="recent-security-card" aria-labelledby="recent-security-title">
           <h3 id="recent-security-title"><Shield size={16} /> Recent Security</h3>
           <ul>
-            <li><LockKeyhole size={15} /> New login detected <span>2h ago</span></li>
-            <li><Check size={15} /> Ledger Main verified <span>1d ago</span></li>
-            <li><Bell size={15} /> New trusted recipient added <span>5d ago</span></li>
+            {recentSecurityItems.length === 0 ? (
+              <li><Bell size={15} /> No recent security notifications <span>-</span></li>
+            ) : recentSecurityItems.map((item) => (
+              <li key={item.id}>{securityNotificationIcon(item)} {item.title} <span>{item.timestamp}</span></li>
+            ))}
           </ul>
         </section>
       </aside>
@@ -193,9 +201,14 @@ function DashboardMetricCard({ title, value, detail, tone, srLabel }: { title: s
         <small>{detail}</small>
       </div>
       <span className="metric-icon"><ArrowUpRight size={18} /></span>
-      <div className="metric-sparkline" aria-hidden="true" />
     </article>
   );
+}
+
+function securityNotificationIcon(item: AppNotification) {
+  if (item.category === NotificationCategory.AccountSecurity) return <LockKeyhole size={15} />;
+  if (item.category === NotificationCategory.WalletRecipients) return <Check size={15} />;
+  return <Bell size={15} />;
 }
 
 function DashboardRiskBadge({ risk }: { risk: RiskLevel }) {
@@ -435,7 +448,7 @@ export function WalletDetailsPage() {
           <dt>Last activity</dt><dd>{wallet.lastActivity}</dd>
           <dt>Description</dt><dd>{wallet.description ?? "No description"}</dd>
         </dl>
-        <div className="risk-actions">
+        <div className="risk-actions wallet-detail-actions">
           <button className="secondary-button inline-button" type="button" disabled={importing || !isActive} onClick={() => void runImport()}>{importing ? "Importing..." : "Import from block explorer"}</button>
           <Link className="secondary-button inline-button" to="/app/wallets">Back to wallets</Link>
         </div>

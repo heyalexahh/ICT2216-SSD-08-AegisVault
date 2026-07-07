@@ -5,8 +5,8 @@ export function StatusBadge({ status }: { status: AccountStatus | string }) {
   if (status === AccountStatus.Active || status === "Allowed" || status === "Active") {
     return <span className="status-badge success"><CheckCircle2 size={14} />{status}</span>;
   }
-  if (status === AccountStatus.Locked) {
-    return <span className="status-badge warning"><Lock size={14} />Locked</span>;
+  if (status === AccountStatus.Locked || status === "Required") {
+    return <span className="status-badge warning"><Lock size={14} />{status === "Required" ? "Required" : "Locked"}</span>;
   }
   if (status === AccountStatus.Disabled || status === "Denied") {
     return <span className="status-badge danger"><XCircle size={14} />{status}</span>;
