@@ -122,6 +122,8 @@ services:
       POSTGRES_DB: aegisvault
     volumes:
       - app_db_data:/var/lib/postgresql/data
+      - ./database/users_schema.sql:/docker-entrypoint-initdb.d/01_users_schema.sql:ro
+      - ./database/users_seed.sql:/docker-entrypoint-initdb.d/02_users_seed.sql:ro
     networks:
       data:
     healthcheck:
