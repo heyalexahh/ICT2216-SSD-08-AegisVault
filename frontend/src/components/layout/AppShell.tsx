@@ -199,10 +199,6 @@ export function AppShell({ role }: { role: Role }) {
         <header className="top-header">
           <div>
             <h1>{title}</h1>
-            <div className="breadcrumbs">
-              {role === Role.Administrator ? "Admin" : role === Role.Auditor ? "Audit" : "Home"} /{" "}
-              <span style={{ color: "var(--color-accent)" }}>{title}</span>
-            </div>
           </div>
           <div className="header-actions" aria-label="User controls">
             <div className="notification-menu">

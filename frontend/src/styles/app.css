@@ -518,18 +518,26 @@
 }
 
 .sidebar-footer {
+  display: grid;
+  gap: 6px;
   margin-top: auto;
-  padding: 24px;
+  padding: 24px 14px;
   border-top: 1px solid var(--color-border);
 }
 
 .sign-out {
-  width: auto;
-  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 50px;
   border: 0;
+  border-radius: var(--radius-md);
+  padding: 0 var(--space-4);
   color: var(--color-danger);
   background: transparent;
   cursor: pointer;
+  font: inherit;
 }
 
 .main-area {
@@ -821,6 +829,10 @@ th {
   grid-template-columns: 1fr 1fr;
 }
 
+.admin-dashboard-layout.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .admin-card,
 .chart-card {
   padding: var(--space-5);
@@ -853,7 +865,7 @@ td a {
   align-items: end;
   justify-content: space-around;
   gap: var(--space-4);
-  padding: var(--space-5);
+  padding: var(--space-5) var(--space-5) 44px;
 }
 
 .bar-chart span {
@@ -862,6 +874,15 @@ td a {
   border-radius: 6px 6px 0 0;
   background: var(--color-accent);
   position: relative;
+}
+
+.bar-chart span > strong {
+  position: absolute;
+  left: 50%;
+  top: -26px;
+  transform: translateX(-50%);
+  color: var(--color-text-primary);
+  font-size: 0.82rem;
 }
 
 .bar-chart b {
@@ -884,6 +905,30 @@ td a {
 
 .info-bar {
   background: var(--color-info) !important;
+}
+
+.success-bar {
+  background: var(--color-accent);
+}
+
+.bar-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  color: var(--color-text-secondary);
+  font-size: 0.84rem;
+}
+
+.bar-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.bar-chart-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
 }
 
 .activity-list {
@@ -1220,9 +1265,21 @@ td a {
 .rule-row {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: var(--space-4);
   padding: var(--space-4) 0;
   border-bottom: 1px solid var(--color-border);
+}
+
+.rule-row .status-badge {
+  padding: 2px 8px;
+  gap: 4px;
+  font-size: 0.7rem;
+}
+
+.rule-row .status-badge svg {
+  width: 12px;
+  height: 12px;
 }
 
 .risk-actions {
@@ -1435,20 +1492,20 @@ progress {
 .user-dashboard-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 304px;
-  gap: 24px;
+  gap: 16px;
   margin: -32px;
   min-height: calc(100vh - var(--header-height));
 }
 
 .user-dashboard-main {
   display: grid;
-  gap: 22px;
-  padding: 28px 0 32px 28px;
+  gap: 14px;
+  padding: 18px 0 24px 20px;
 }
 
 .dashboard-greeting span {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 2px;
   color: var(--color-text-secondary);
 }
 
@@ -1461,13 +1518,13 @@ progress {
 .user-metric-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: 12px;
 }
 
 .dashboard-metric {
   position: relative;
-  min-height: 168px;
-  padding: 18px;
+  min-height: 112px;
+  padding: 14px;
   overflow: hidden;
 }
 
@@ -1504,8 +1561,8 @@ progress {
 
 .metric-icon {
   position: absolute;
-  top: 18px;
-  right: 18px;
+  top: 14px;
+  right: 14px;
 }
 
 .dashboard-metric.green .metric-icon,
@@ -1555,13 +1612,13 @@ progress {
 .user-chart-grid {
   display: grid;
   grid-template-columns: 1.55fr 1fr;
-  gap: 18px;
+  gap: 12px;
 }
 
 .user-activity-card,
 .risk-distribution-card,
 .dashboard-history {
-  padding: 18px;
+  padding: 14px;
 }
 
 .user-activity-card {
@@ -1907,7 +1964,7 @@ progress {
 .rail-spend-panel {
   position: relative;
   display: grid;
-  min-height: 174px;
+  min-height: 116px;
   padding: 16px;
   overflow: hidden;
 }
@@ -2001,6 +2058,10 @@ progress {
 .recent-security-card span {
   color: var(--color-text-muted);
   font-size: 0.74rem;
+}
+
+.wallet-detail-actions {
+  margin-top: 1.5rem;
 }
 
 .wallet-profile-page {
@@ -2814,7 +2875,8 @@ progress {
 .security-form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
+  align-items: start;
 }
 
 .security-form-grid.password {
@@ -2830,6 +2892,10 @@ progress {
   display: grid;
   gap: 8px;
   color: var(--color-text-secondary);
+}
+
+.security-form-grid label {
+  grid-template-rows: auto 44px auto;
 }
 
 .security-form-grid input,
@@ -3157,6 +3223,7 @@ progress {
   padding: 0 14px;
   color: var(--color-text-secondary);
   background: transparent;
+  cursor: pointer;
 }
 
 .audit-range-tabs .active {
@@ -3164,13 +3231,52 @@ progress {
   background: var(--color-accent);
 }
 
-.audit-area-chart {
-  height: 190px;
+.audit-trend-chart {
+  height: 230px;
+  width: 100%;
+  margin: 0;
   border-radius: var(--radius-md);
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 6%), transparent),
-    url("data:image/svg+xml,%3Csvg viewBox='0 0 900 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 85 C120 68 210 74 300 96 C390 118 470 34 610 66 C730 94 800 42 900 130 L900 180 L0 180 Z' fill='%23f3a5b755'/%3E%3Cpath d='M0 85 C120 68 210 74 300 96 C390 118 470 34 610 66 C730 94 800 42 900 130' fill='none' stroke='%23d9b2c1' stroke-width='2'/%3E%3C/svg%3E");
-  background-size: cover;
+  background: linear-gradient(180deg, rgb(255 255 255 / 6%), transparent);
+  overflow: hidden;
+}
+
+.audit-trend-chart svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.audit-trend-chart line {
+  stroke: rgb(255 255 255 / 9%);
+}
+
+.audit-trend-chart .trend-area {
+  fill: rgb(82 209 173 / 18%);
+}
+
+.audit-trend-chart .trend-line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 3;
+}
+
+.audit-trend-chart circle {
+  fill: var(--color-accent);
+  stroke: var(--color-bg-primary);
+  stroke-width: 2;
+}
+
+.audit-trend-chart .axis-label {
+  fill: var(--color-text-secondary);
+  font-size: 0.72rem;
+}
+
+.audit-trend-chart .y-axis {
+  text-anchor: end;
+}
+
+.audit-trend-chart .x-axis {
+  text-anchor: middle;
 }
 
 .audit-two-grid {

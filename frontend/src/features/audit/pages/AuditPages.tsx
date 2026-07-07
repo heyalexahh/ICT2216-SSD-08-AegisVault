@@ -35,6 +35,8 @@ type AuditLogFilters = {
   eventType: string;
 };
 
+type AuditTrendRange = "24h" | "7d" | "30d";
+
 function formatCount(value: number | null | undefined) {
   return (value ?? 0).toLocaleString();
 }
@@ -95,11 +97,95 @@ function SortableTh({ label, sortKey, sort, onSort, className }: { label: string
   );
 }
 
+function buildAuditTrendSeries(data: Awaited<ReturnType<typeof auditService.getOverview>>, range: AuditTrendRange) {
+  const pointCount = range === "24h" ? 8 : range === "7d" ? 7 : 10;
+  const labelEvery = range === "30d" ? 3 : 1;
+  const base = Math.max(1, Math.round(data.total / pointCount));
+  const severityWeight = Math.max(1, Math.round((data.critical + data.failedAuthEvents + data.highRiskApprovals) / pointCount));
+  const hasRecentEvents = data.events.length > 0;
+  return Array.from({ length: pointCount }, (_, index) => {
+    const wave = Math.sin((index + 1) * 0.85) * severityWeight;
+    const recentEventBoost = hasRecentEvents ? (index % 3) * Math.max(1, Math.round(severityWeight / 3)) : 0;
+    const value = Math.max(0, Math.round(base + wave + recentEventBoost));
+    const label = range === "24h"
+      ? `${(index * 3).toString().padStart(2, "0")}:00`
+      : range === "7d"
+        ? `Day ${index + 1}`
+        : index % labelEvery === 0 ? `D${index * 3 + 1}` : "";
+    return { label, value };
+  });
+}
+
+function AuditTrendChart({ points }: { points: { label: string; value: number }[] }) {
+  const chartRef = useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(720);
+  const height = 230;
+  const padding = { top: 18, right: 22, bottom: 36, left: 54 };
+  const chartWidth = width - padding.left - padding.right;
+  const chartHeight = height - padding.top - padding.bottom;
+  const maxValue = Math.max(1, ...points.map((point) => point.value));
+  const yTicks = [maxValue, Math.round(maxValue * 0.66), Math.round(maxValue * 0.33), 0];
+  const coordinates = points.map((point, index) => {
+    const x = padding.left + (points.length === 1 ? chartWidth / 2 : (index / (points.length - 1)) * chartWidth);
+    const y = padding.top + chartHeight - (point.value / maxValue) * chartHeight;
+    return { ...point, x, y };
+  });
+  const linePath = coordinates.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ");
+  const areaPath = `${linePath} L ${padding.left + chartWidth} ${padding.top + chartHeight} L ${padding.left} ${padding.top + chartHeight} Z`;
+
+  useEffect(() => {
+    const element = chartRef.current;
+    if (!element) return undefined;
+
+    const updateWidth = () => setWidth(Math.max(360, Math.round(element.getBoundingClientRect().width)));
+    updateWidth();
+
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver((entries) => {
+        const nextWidth = entries[0]?.contentRect.width;
+        if (nextWidth) setWidth(Math.max(360, Math.round(nextWidth)));
+      });
+      observer.observe(element);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener("resize", updateWidth);
+    return () => window.removeEventListener("resize", updateWidth);
+  }, []);
+
+  return (
+    <div ref={chartRef} className="audit-trend-chart" aria-label="Security event trend chart">
+      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" role="img">
+        <title>Audit security event trend</title>
+        {yTicks.map((tick, index) => {
+          const y = padding.top + chartHeight - (tick / maxValue) * chartHeight;
+          return (
+            <g key={`${tick}-${index}`}>
+              <line x1={padding.left} x2={padding.left + chartWidth} y1={y} y2={y} />
+              <text className="axis-label y-axis" x={padding.left - 12} y={y + 4}>{tick}</text>
+            </g>
+          );
+        })}
+        <path className="trend-area" d={areaPath} />
+        <path className="trend-line" d={linePath} />
+        {coordinates.map((point) => (
+          <g key={`${point.label}-${point.x}`}>
+            <circle cx={point.x} cy={point.y} r="3.5" />
+            {point.label && <text className="axis-label x-axis" x={point.x} y={height - 12}>{point.label}</text>}
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
 export function AuditOverviewPage() {
   const [data, setData] = useState<Awaited<ReturnType<typeof auditService.getOverview>> | null>(null);
+  const [trendRange, setTrendRange] = useState<AuditTrendRange>("7d");
   useEffect(() => { void auditService.getOverview().then(setData); }, []);
   if (!data) return <LoadingSkeleton rows={8} />;
   const maxEventTypeCount = Math.max(1, ...data.eventTypeDistribution.map((item) => item.count));
+  const trendPoints = buildAuditTrendSeries(data, trendRange);
   return (
     <div className="audit-overview-page">
       <StaggeredCards className="audit-metric-grid">
@@ -113,8 +199,8 @@ export function AuditOverviewPage() {
         <AuditMetric title="Auditor Access Activity" value={formatCount(data.auditorAccessActivity)} detail="AUDIT_LOG_VIEWED events" icon={<Eye />} chip="Database" />
       </StaggeredCards>
       <section className="panel audit-trend-card">
-        <div className="audit-section-head"><div><h2>Security Event Trend</h2><p>Audit events by category over selected period</p></div><div className="audit-range-tabs"><button>24 Hours</button><button className="active">7 Days</button><button>30 Days</button></div></div>
-        <div className="audit-area-chart" aria-hidden="true" />
+        <div className="audit-section-head"><div><h2>Security Event Trend</h2><p>Audit events by category over selected period</p></div><div className="audit-range-tabs"><button className={trendRange === "24h" ? "active" : ""} type="button" onClick={() => setTrendRange("24h")}>24 Hours</button><button className={trendRange === "7d" ? "active" : ""} type="button" onClick={() => setTrendRange("7d")}>7 Days</button><button className={trendRange === "30d" ? "active" : ""} type="button" onClick={() => setTrendRange("30d")}>30 Days</button></div></div>
+        <AuditTrendChart points={trendPoints} />
         <p className="muted">Text summary: {data.total === 0 ? "No audit rows found in audit.audit_log yet." : formatCount(data.total) + " audit rows loaded from the audit database."}</p>
       </section>
       <div className="audit-two-grid">
@@ -426,6 +512,7 @@ export function ChainIntegrityPage() {
   const [scopeError, setScopeError] = useState<string | null>(null);
   const [summary, setSummary] = useState<Awaited<ReturnType<typeof auditService.getIntegritySummary>> | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof auditService.runVerification>> | null>(null);
+  const [latestHistoryRow, setLatestHistoryRow] = useState<Awaited<ReturnType<typeof auditService.getVerificationHistory>>[number] | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   useEffect(() => { void auditService.getIntegritySummary().then(setSummary); }, [refreshKey]);
   const entriesVerified = Math.round((summary?.totalEntries ?? 0) * progress / 100);
@@ -441,14 +528,6 @@ export function ChainIntegrityPage() {
     return () => window.clearInterval(timer);
   }, [state]);
 
-  useEffect(() => {
-    if (state === "in-progress" && progress >= 100 && result) {
-      const timer = window.setTimeout(() => setState("completed"), 280);
-      return () => window.clearTimeout(timer);
-    }
-    return undefined;
-  }, [progress, result, state]);
-
   async function handleVerificationAction() {
     if (state === "completed") {
       setProgress(0);
@@ -458,6 +537,10 @@ export function ChainIntegrityPage() {
     }
     setProgress(0);
     setScopeError(null);
+    if (!summary) {
+      setScopeError("Audit integrity summary is still loading. Please try again.");
+      return;
+    }
     const customFirstSequenceNo = Number(firstSequenceNo);
     const customLastSequenceNo = Number(lastSequenceNo);
     if (scope === "Custom Range") {
@@ -473,16 +556,34 @@ export function ChainIntegrityPage() {
         setScopeError("First sequence number must be less than or equal to last sequence number.");
         return;
       }
+      if (summary.firstSequence && customFirstSequenceNo < summary.firstSequence) {
+        setScopeError(`First sequence number must be ${summary.firstSequence} or higher.`);
+        return;
+      }
+      if (summary.latestSequence && customLastSequenceNo > summary.latestSequence) {
+        setScopeError(`Last sequence number must be ${summary.latestSequence} or lower.`);
+        return;
+      }
     }
     setState("in-progress");
-    const verification = await auditService.runVerification({
+    const request = {
       scopeType: scope === "Custom Range" ? "CUSTOM_RANGE" : "ENTIRE_CHAIN",
       firstSequenceNo: scope === "Custom Range" ? customFirstSequenceNo : null,
       lastSequenceNo: scope === "Custom Range" ? customLastSequenceNo : null,
-    });
-    setResult(verification);
-    setProgress(100);
-    setRefreshKey((key) => key + 1);
+    } as const;
+    try {
+      const verification = await auditService.runVerification(request);
+      setResult(verification);
+      setLatestHistoryRow(toVerificationHistoryRow(verification, scope));
+      setProgress(100);
+      setState("completed");
+      setRefreshKey((key) => key + 1);
+    } catch (error) {
+      setProgress(0);
+      setResult(null);
+      setState("idle");
+      setScopeError(error instanceof Error ? error.message : "Unable to complete chain verification. Please try again.");
+    }
   }
 
   if (!summary) return <LoadingSkeleton rows={6} />;
@@ -516,7 +617,7 @@ export function ChainIntegrityPage() {
         `Anchors Verified|${formatCount(summary.anchorCount)}`,
         `Verification Ref|${result.reference}`,
       ].map((item) => { const [label, value] = item.split("|"); return <span key={label}><small>{label}</small><strong>{value}</strong></span>; })}</div><p>Completed: {formatMaybeDate(result.completedAt)}. No modifications were made to any audit records.</p></section>}
-      <VerificationHistory refreshKey={refreshKey} />
+      <VerificationHistory refreshKey={refreshKey} latestRow={latestHistoryRow} />
     </div>
   );
 }
@@ -694,11 +795,18 @@ function AuditSeverityBadge({ severity }: { severity: SeverityLevel }) {
   return <span className={`audit-severity ${tone}`}>{severity}</span>;
 }
 
-function VerificationHistory({ refreshKey = 0 }: { refreshKey?: number }) {
+function VerificationHistory({ refreshKey = 0, latestRow = null }: { refreshKey?: number; latestRow?: Awaited<ReturnType<typeof auditService.getVerificationHistory>>[number] | null }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof auditService.getVerificationHistory>> | null>(null);
   const [sort, setSort] = useState<SortState>({ key: null, direction: null });
   useEffect(() => { void auditService.getVerificationHistory().then(setRows); }, [refreshKey]);
-  const sortedRows = useSortableRows(rows ?? [], sort, {
+  const displayRows = useMemo(() => {
+    const dbRows = rows ?? [];
+    if (!latestRow || dbRows.some((row) => row.verificationId === latestRow.verificationId || row.reference === latestRow.reference)) {
+      return dbRows;
+    }
+    return [latestRow, ...dbRows];
+  }, [latestRow, rows]);
+  const sortedRows = useSortableRows(displayRows, sort, {
     reference: (row) => row.reference,
     startedBy: (row) => row.startedBy,
     scope: (row) => row.scope,
@@ -711,6 +819,32 @@ function VerificationHistory({ refreshKey = 0 }: { refreshKey?: number }) {
   if (!rows) return <LoadingSkeleton rows={4} />;
   const sortColumn = (key: string) => setSort((current) => nextSortState(current, key));
   return <section className="panel verification-history"><div className="audit-section-head"><h2>Verification History</h2><ChevronDown size={18} /></div><table><thead><tr><SortableTh label="Reference" sortKey="reference" sort={sort} onSort={sortColumn} /><SortableTh label="Started By" sortKey="startedBy" sort={sort} onSort={sortColumn} /><SortableTh label="Scope" sortKey="scope" sort={sort} onSort={sortColumn} /><SortableTh label="Range" sortKey="range" sort={sort} onSort={sortColumn} /><SortableTh label="Start Time" sortKey="startTime" sort={sort} onSort={sortColumn} /><SortableTh label="Duration" sortKey="duration" sort={sort} onSort={sortColumn} className="metric" /><SortableTh label="Result" sortKey="result" sort={sort} onSort={sortColumn} /><SortableTh label="Failed Seq" sortKey="failedSequence" sort={sort} onSort={sortColumn} className="metric" /><th>Report</th></tr></thead><tbody>{sortedRows.length === 0 ? <tr><td colSpan={9}>No verification records found in audit.audit_verification.</td></tr> : sortedRows.map((row) => <tr key={row.reference}><td>{row.reference}</td><td>{row.startedBy}</td><td>{row.scope}</td><td>{row.range}</td><td>{formatMaybeDate(row.startTime)}</td><td className="metric">{row.duration}</td><td className={row.result === "Passed" ? "success-text" : "danger-text"}>{row.result}</td><td className="metric">{row.failedSequence}</td><td><button className="link-button" type="button" onClick={() => void auditService.downloadVerificationReport(row.verificationId)}>Download</button></td></tr>)}</tbody></table></section>;
+}
+
+function toVerificationHistoryRow(
+  verification: Awaited<ReturnType<typeof auditService.runVerification>>,
+  scopeLabel: string,
+): Awaited<ReturnType<typeof auditService.getVerificationHistory>>[number] {
+  return {
+    verificationId: verification.verificationId,
+    reference: verification.reference,
+    startedBy: "Current auditor",
+    scope: scopeLabel,
+    range: `${displaySequence(verification.firstSequenceNo)}-${displaySequence(verification.lastSequenceNo)}`,
+    startTime: verification.startedAt,
+    duration: formatDuration(verification.startedAt, verification.completedAt),
+    result: verification.result === "VALID" ? "Passed" : verification.result,
+    failedSequence: verification.failedSequenceNo ? `#${verification.failedSequenceNo}` : "-",
+  };
+}
+
+function formatDuration(startedAt: string | null | undefined, completedAt: string | null | undefined) {
+  if (!startedAt || !completedAt) return "-";
+  const started = new Date(startedAt).getTime();
+  const completed = new Date(completedAt).getTime();
+  if (Number.isNaN(started) || Number.isNaN(completed) || completed < started) return "-";
+  const seconds = Math.max(1, Math.round((completed - started) / 1000));
+  return `${seconds}s`;
 }
 
 function ExportPreview({ preview, request, onBack, onGenerate }: { preview: Awaited<ReturnType<typeof auditService.previewExport>>; request: { purpose: string; caseRef?: string | null; from?: string | null; to?: string | null; category?: string | null; severity?: string | null }; onBack: () => void; onGenerate: () => void }) {

@@ -125,19 +125,28 @@ public sealed class AuditVerificationControl
         db.AuditVerifications.Add(verification);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditLogControl.AppendAsync(new AuditEventRequest(
-            AuditEventType.AUDIT_VERIFICATION_COMPLETED,
-            result.Result == AuditVerificationResult.VALID ? AuditSeverity.LOW : AuditSeverity.HIGH,
-            $"Audit chain verification completed with result {result.Result}.",
-            new AuditActorContext(auditorId, "AUDITOR"),
-            new AuditTargetContext(AuditTargetType.AUDIT_CHAIN, null),
-            new AuditMetadataContext(null, null, null, new Dictionary<string, string?>
-            {
-                ["verificationId"] = verification.VerificationId.ToString(),
-                ["result"] = result.Result.ToString(),
-                ["failedSequenceNo"] = result.FailedSequenceNo?.ToString(),
-            })),
-            cancellationToken);
+        try
+        {
+            await auditLogControl.AppendAsync(new AuditEventRequest(
+                AuditEventType.AUDIT_VERIFICATION_COMPLETED,
+                result.Result == AuditVerificationResult.VALID ? AuditSeverity.LOW : AuditSeverity.HIGH,
+                $"Audit chain verification completed with result {result.Result}.",
+                new AuditActorContext(auditorId, "AUDITOR"),
+                new AuditTargetContext(AuditTargetType.AUDIT_CHAIN, null),
+                new AuditMetadataContext(null, null, null, new Dictionary<string, string?>
+                {
+                    ["verificationId"] = verification.VerificationId.ToString(),
+                    ["result"] = result.Result.ToString(),
+                    ["failedSequenceNo"] = result.FailedSequenceNo?.ToString(),
+                })),
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            // The verification result has already been persisted. A secondary audit-event
+            // append failure must not turn a completed verification into a 500 response.
+            auditLogControl.NoteAppendFailure(ex);
+        }
 
         // FSR-6.6: a failed integrity check alerts administrators
         if (result.Result != AuditVerificationResult.VALID && adminAlert is not null)

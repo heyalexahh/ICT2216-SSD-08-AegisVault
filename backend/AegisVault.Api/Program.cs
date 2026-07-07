@@ -306,6 +306,8 @@ builder.Services.AddCors(o => o.AddPolicy("spa", p => p
     .WithOrigins(allowedOrigins)
     .AllowAnyHeader()
     .AllowAnyMethod()
+    // expose the CSRF token header so a cross-origin SPA can read it (same-origin needs no exposure)
+    .WithExposedHeaders("X-CSRF-Token")
     .AllowCredentials()));
 
 builder.Services.AddControllers()

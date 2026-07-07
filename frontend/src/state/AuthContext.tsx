@@ -11,11 +11,49 @@ interface AuthProviderProps {
 }
 
 export function AuthProvider({ children, initialUser }: AuthProviderProps) {
+  // Tests/SSR pass an explicit initialUser and are trusted; the real app hydrates from localStorage.
+  const injected = initialUser !== undefined;
   const [user, setUser] = useState<CurrentUser | null>(() => {
-    if (initialUser !== undefined) return initialUser;
+    if (injected) return initialUser!;
     const stored = window.localStorage.getItem(storageKey);
     return stored ? (JSON.parse(stored) as CurrentUser) : null;
   });
+
+  // The role in localStorage is attacker-controllable (see privilege-escalation finding), so a
+  // role hydrated from storage must be confirmed against the server before it can gate a route.
+  // Injected users and the signed-out state need no confirmation.
+  const [verified, setVerified] = useState<boolean>(() =>
+    injected || window.localStorage.getItem(storageKey) === null,
+  );
+
+  // On load, reconcile the stored user against the server's signed session. /me returns the real
+  // role, so a tampered "Administrator" is overwritten with the true role and the role guards then
+  // redirect to /access-denied. If the session can't be confirmed we fail closed and drop local
+  // state so the guards send the user back through authentication.
+  useEffect(() => {
+    if (verified) return;
+    let cancelled = false;
+    authService
+      .getCurrentUser()
+      .then((serverUser) => {
+        if (cancelled) return;
+        setUser(serverUser);
+        window.localStorage.setItem(storageKey, JSON.stringify(serverUser));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setUser(null);
+        window.localStorage.removeItem(storageKey);
+      })
+      .finally(() => {
+        if (!cancelled) setVerified(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // run once on mount; `verified` is stable from the first render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -50,6 +88,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       user,
       isAuthenticated: user !== null,
       role: user?.role ?? null,
+      verified,
       async beginPasswordLogin(email: string, password: string) {
         // only a pending cookie at this point, full session comes in completeTotpLogin
         return authService.beginPasswordLogin({ email, password });
@@ -66,7 +105,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         window.localStorage.removeItem(storageKey);
       },
     }),
-    [user],
+    [user, verified],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -30,11 +30,12 @@ export function AdminDashboardPage() {
     ["Need Attention", String(dashboard.totals.needAttention), "Review required", <ShieldCheck size={20} />, "attention"],
   ] as const;
   const statusBars = [
-    ["Active", dashboard.totals.active * 3, ""],
-    ["Locked", Math.max(18, dashboard.totals.locked * 6), "warning-bar"],
-    ["Disabled", Math.max(18, dashboard.totals.disabled * 8), "danger-bar"],
-    ["Pwd Reset", Math.max(18, dashboard.totals.passwordReset * 6), "info-bar"],
+    { label: "Active", value: dashboard.totals.active, className: "" },
+    { label: "Locked", value: dashboard.totals.locked, className: "warning-bar" },
+    { label: "Disabled", value: dashboard.totals.disabled, className: "danger-bar" },
+    { label: "Pwd Reset", value: dashboard.totals.passwordReset, className: "info-bar" },
   ] as const;
+  const maxStatusValue = Math.max(1, ...statusBars.map((item) => item.value));
 
   return (
     <div className="admin-page">
@@ -56,16 +57,20 @@ export function AdminDashboardPage() {
           title="Account Status Overview"
           summary={`${dashboard.totals.active} active, ${dashboard.totals.locked} locked, ${dashboard.totals.disabled} disabled, ${dashboard.totals.passwordReset} requiring password reset.`}
         >
-          <div className="bar-chart motion-bar-chart" aria-hidden="true">
-            {statusBars.map(([label, height, className], index) => (
+          <div className="bar-chart motion-bar-chart" aria-label="Account status overview">
+            {statusBars.map((item, index) => (
               <span
-                className={className}
-                key={label}
-                style={{ height: `${height}px`, "--bar-index": index } as CSSProperties}
+                className={item.className}
+                key={item.label}
+                style={{ height: `${Math.max(18, item.value / maxStatusValue * 180)}px`, "--bar-index": index } as CSSProperties}
               >
-                <b>{label}</b>
+                <strong>{item.value}</strong>
+                <b>{item.label}</b>
               </span>
             ))}
+          </div>
+          <div className="bar-chart-legend">
+            {statusBars.map((item) => <span key={item.label}><i className={item.className || "success-bar"} />{item.label}: <strong>{item.value}</strong></span>)}
           </div>
         </ChartCard>
 
@@ -77,7 +82,9 @@ export function AdminDashboardPage() {
           <table>
             <thead><tr><th>Email</th><th>Status</th><th>Reason</th><th>Last Login</th><th>Action</th></tr></thead>
             <tbody>
-              {dashboard.attentionUsers.map((user) => (
+              {dashboard.attentionUsers.length === 0 ? (
+                <tr><td colSpan={5}>No accounts currently require attention.</td></tr>
+              ) : dashboard.attentionUsers.map((user) => (
                 <tr key={user.id}>
                   <td>{user.maskedEmail}</td>
                   <td><StatusBadge status={user.status} /></td>
@@ -91,20 +98,7 @@ export function AdminDashboardPage() {
         </section>
       </div>
 
-      <div className="admin-dashboard-layout two">
-        <section className="panel admin-card">
-          <h2>Recent Administrative Actions</h2>
-          <p className="muted">Administrator-only operations</p>
-          <div className="activity-list">
-            {dashboard.recentActions.map((action) => (
-              <article key={action.id}>
-                <ShieldCheck size={18} />
-                <div><strong>{action.actionType}</strong><p>{action.maskedTargetUser} by {action.administratorId}</p></div>
-                <span>{action.relativeTime}<br /><b>{action.result}</b></span>
-              </article>
-            ))}
-          </div>
-        </section>
+      <div className="admin-dashboard-layout single">
         <section className="panel admin-card">
           <div className="panel-heading">
             <div><h2>System Risk Configuration</h2><p className="muted">Current active parameters</p></div>
