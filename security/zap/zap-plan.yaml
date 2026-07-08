@@ -1,0 +1,73 @@
+# ZAP Automation Framework plan — authenticated active scan.
+# No placeholder substitution: the auth-injector HTTP Sender script reads the captured
+# session/CSRF straight from /zap/wrk/auth.env (written by authenticate.mjs).
+env:
+  contexts:
+    - name: aegisvault
+      urls: [ "http://localhost:8080" ]
+      includePaths: [ "http://localhost:8080/api/.*", "http://localhost:8080/.*" ]
+  parameters:
+    failOnError: false
+    progressToStdout: true
+jobs:
+  # 1) Load + enable the HTTP Sender script that stamps the session cookie + CSRF header
+  #    onto every outgoing request. Replaces the old `replacer` job (unreliable add-vs-replace).
+  - type: script
+    parameters:
+      action: "add"
+      type: "httpsender"
+      engine: "ECMAScript : Graal.js"
+      name: "auth-injector"
+      file: "/zap/wrk/auth-injector.js"
+  - type: script
+    parameters:
+      action: "enable"
+      type: "httpsender"
+      name: "auth-injector"
+
+  # 2) Seed the API endpoints directly. ZAP's spider only follows HTML links, but AegisVault
+  #    is a React SPA — every /api/* call is issued by JS at runtime, so the spider never
+  #    sees them. The requestor primes ZAP's site tree with the real user-accessible GET
+  #    routes so the active scan actually has API URLs to attack. (The auth-injector script
+  #    above stamps auth headers onto each of these too.)
+  - type: requestor
+    parameters:
+      user: ""
+    requests:
+      - url: http://localhost:8080/api/WebPortal/me
+        method: GET
+      - url: http://localhost:8080/api/WebPortal/sessions
+        method: GET
+      - url: http://localhost:8080/api/wallets
+        method: GET
+      - url: http://localhost:8080/api/transactions
+        method: GET
+      - url: http://localhost:8080/api/recipients
+        method: GET
+      - url: http://localhost:8080/api/notifications
+        method: GET
+      - url: http://localhost:8080/api/notifications/unread-count
+        method: GET
+      - url: http://localhost:8080/api/risk/system-parameters
+        method: GET
+
+  # 3) Still spider — picks up the SPA shell, static assets and any real HTML links.
+  - type: spider
+    parameters: { context: aegisvault, maxDuration: 3 }
+
+  - type: passiveScan-wait
+    parameters: { maxDuration: 3 }
+
+  - type: activeScan
+    parameters: { context: aegisvault, policy: "Default Policy", maxRuleDurationInMins: 3, maxScanDurationInMins: 20 }
+
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap-authenticated-report
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap-authenticated-report

@@ -11,8 +11,9 @@ services:
       POSTGRES_PASSWORD: ci_only_pw
       POSTGRES_DB: aegisvault
     volumes:
-      - ./database/users_schema.sql:/docker-entrypoint-initdb.d/01_users_schema.sql:ro
-    tmpfs: [/var/lib/postgresql/data]
+      - ./database/migrations/app/V1__baseline_users_schema.sql:/docker-entrypoint-initdb.d/01_v1.sql:ro
+      - ./database/migrations/app/V2__totp_replay_and_ratelimit_atomicity.sql:/docker-entrypoint-initdb.d/02_v2.sql:ro
+      - ./database/migrations/app/V3__trusted_recipient_add_action_type.sql:/docker-entrypoint-initdb.d/03_v3.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aegis -d aegisvault"]
       interval: 5s
@@ -28,7 +29,8 @@ services:
       AUDIT_WRITER_PASSWORD: ci_only_audit_writer_pw
       AUDIT_READER_PASSWORD: ci_only_audit_reader_pw
     volumes:
-      - ./database/audit_schema.sql:/docker-entrypoint-initdb.d/audit_schema.sql:ro
+      - ./database/migrations/audit/V1__baseline_audit_schema.sql:/docker-entrypoint-initdb.d/01_v1.sql:ro
+      - ./database/migrations/audit/V2__access_denied_event_type.sql:/docker-entrypoint-initdb.d/02_v2.sql:ro
       - ./database/audit_roles.sh:/docker-entrypoint-initdb.d/zz_audit_roles.sh:ro
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
