@@ -41,6 +41,39 @@ public class AuditLogMapper : iAuditLogMapper
             .ToListAsync(cancellationToken);
     }
 
+    // allowlist for the admin account-history views. Only these leak to admins; nothing else
+    // (login failures, user-level events) can surface through this path. Kept in sync with
+    // AdminActionAuditFilter.Mapped via a cross-check test.
+    public static readonly AuditEventType[] AdminEventTypes =
+    [
+        AuditEventType.ADMIN_ACCOUNT_DISABLED,
+        AuditEventType.ADMIN_ACCOUNT_ENABLED,
+        AuditEventType.ADMIN_ACCOUNT_UNLOCKED,
+        AuditEventType.ADMIN_PASSWORD_RESET_FORCED,
+        AuditEventType.ADMIN_ACTION,
+    ];
+
+    public async Task<IReadOnlyList<AuditLog>> QueryAdminActionsAsync(Guid? targetUserId, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var boundedPage = Math.Max(1, page);
+        var boundedPageSize = Math.Clamp(pageSize, 1, 100);
+
+        var query = reader.AuditLogs
+            .AsNoTracking()
+            .Where(log => AdminEventTypes.Contains(log.EventType));
+
+        if (targetUserId is not null)
+        {
+            query = query.Where(log => log.TargetId == targetUserId);
+        }
+
+        return await query
+            .OrderByDescending(log => log.SequenceNo)
+            .Skip((boundedPage - 1) * boundedPageSize)
+            .Take(boundedPageSize)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<PagedAuditLogResult> QueryAsync(AuditLogQuery query, CancellationToken cancellationToken)
     {
         var page = Math.Max(1, query.Page);

@@ -1,4 +1,4 @@
-import { AccountStatus, type AdminActionRecord, type AdminUser, type RiskConfiguration, Role } from "../types/domain";
+import { AccountStatus, type AdminActionRecord, type AdminUser, type AdminUserHistoryEntry, type RiskConfiguration, Role } from "../types/domain";
 import { mockAdminActions, mockAdminUsers, mockRiskConfiguration, secureDefaultRiskConfiguration } from "../mocks/adminFixtures";
 import { apiRequest } from "./apiClient";
 
@@ -65,6 +65,45 @@ interface AdminUserSummaryApi {
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;
+}
+
+// slim admin-history row from /api/admin/actions (no hashes/signatures/IPs by design)
+export interface AdminActionApi {
+  auditLogId: string;
+  eventType: string;
+  actorId: string;
+  targetUserId: string | null;
+  summary: string;
+  occurredAt: string;
+}
+
+const adminEventLabels: Record<string, string> = {
+  ADMIN_ACCOUNT_DISABLED: "Account Disabled",
+  ADMIN_ACCOUNT_ENABLED: "Account Enabled",
+  ADMIN_ACCOUNT_UNLOCKED: "Account Unlocked",
+  ADMIN_PASSWORD_RESET_FORCED: "Password Reset Required",
+  ADMIN_ACTION: "Administrative Action",
+};
+
+// short, non-reversible label for a raw actor/target id (mirrors the auditor "usr-0x…" style).
+// The slim DTO exposes ids, not emails, so we never surface a real address here.
+function shortActor(id: string | null): string {
+  if (!id) return "—";
+  return `usr-0x${id.replace(/-/g, "").slice(0, 4)}`;
+}
+
+// exported for unit testing: vitest is pinned to the offline fixture path, so the API-mapping
+// branch can only be exercised by calling the mapper directly
+export function mapAdminAction(row: AdminActionApi): AdminActionRecord {
+  return {
+    id: row.auditLogId,
+    actionType: adminEventLabels[row.eventType] ?? row.eventType,
+    maskedTargetUser: shortActor(row.targetUserId),
+    administratorId: shortActor(row.actorId),
+    relativeTime: formatSgt(row.occurredAt),
+    // the audit filter only records successful (2xx) mutations, so every row here is a success
+    result: "Success",
+  };
 }
 
 // "MM DD YYYY HH:MM:SS" in Singapore time
@@ -147,7 +186,9 @@ function mapAdminUser(row: AdminUserSummaryApi): AdminUser {
     activeSessions: 0,
     disabledAt: status === AccountStatus.Disabled ? formatSgt(row.updatedAt) : undefined,
     disabledReason: latestDisableReason(row.userId),
-    history: historyFor(row.userId),
+    // history is fetched lazily per user when the details drawer opens (getUserHistory), not
+    // eagerly for every row in the list
+    history: [],
   };
 }
 
@@ -337,7 +378,8 @@ export const adminService = {
 
   async disableUser(userId: string, request: AdminActionRequest): Promise<AdminUser> {
     if (!isTestEnv) {
-      const row = await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/disable`, { method: "POST" });
+      // send the reason so AdminActionAuditFilter folds it into the immutable audit summary
+      const row = await apiRequest<AdminUserSummaryApi, AdminActionRequest>(`/api/admin/users/${userId}/disable`, { method: "POST", body: request });
       recordAction(userId, "Disabled (sessions revoked)", request.reason);
       return mapAdminUser(row);
     }
@@ -354,7 +396,7 @@ export const adminService = {
 
   async enableUser(userId: string, request: AdminActionRequest): Promise<AdminUser> {
     if (!isTestEnv) {
-      const row = await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/enable`, { method: "POST" });
+      const row = await apiRequest<AdminUserSummaryApi, AdminActionRequest>(`/api/admin/users/${userId}/enable`, { method: "POST", body: request });
       recordAction(userId, "Enabled", request.reason);
       return mapAdminUser(row);
     }
@@ -370,7 +412,7 @@ export const adminService = {
 
   async unlockUser(userId: string, request: AdminActionRequest): Promise<AdminUser> {
     if (!isTestEnv) {
-      const row = await apiRequest<AdminUserSummaryApi>(`/api/admin/users/${userId}/unlock`, { method: "POST" });
+      const row = await apiRequest<AdminUserSummaryApi, AdminActionRequest>(`/api/admin/users/${userId}/unlock`, { method: "POST", body: request });
       recordAction(userId, "Unlocked", request.reason);
       return mapAdminUser(row);
     }
@@ -386,7 +428,7 @@ export const adminService = {
 
   async forcePasswordReset(userId: string, request: AdminActionRequest): Promise<AdminUser> {
     if (!isTestEnv) {
-      await apiRequest<{ message: string }>(`/api/admin/users/${userId}/force-password-reset`, { method: "POST" });
+      await apiRequest<{ message: string }, AdminActionRequest>(`/api/admin/users/${userId}/force-password-reset`, { method: "POST", body: request });
       recordAction(userId, "Password reset initiated", request.reason);
       const found = (await fetchMappedUsers()).find((item) => item.id === userId);
       if (!found) throw new Error("Account not found.");
@@ -454,7 +496,17 @@ export const adminService = {
   },
 
   async getAdministratorActionHistory(): Promise<AdminActionRecord[]> {
-    return delay(actions);
+    if (isTestEnv) return delay(actions);
+    const rows = await apiRequest<AdminActionApi[]>("/api/admin/actions");
+    return rows.map(mapAdminAction);
+  },
+
+  // per-user admin action history for the details drawer; fetched on demand so the list view
+  // doesn't issue a request per row
+  async getUserHistory(userId: string): Promise<AdminUserHistoryEntry[]> {
+    if (isTestEnv) return delay(historyFor(userId));
+    const rows = await apiRequest<AdminActionApi[]>(`/api/admin/users/${userId}/history`);
+    return rows.map((row) => ({ label: row.summary, at: formatSgt(row.occurredAt) }));
   },
 
   __resetMocks() {
