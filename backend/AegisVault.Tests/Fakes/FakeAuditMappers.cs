@@ -33,6 +33,21 @@ public class FakeAuditLogMapper : iAuditLogMapper
         return Task.FromResult(new PagedAuditLogResult(items, list.Count));
     }
 
+    // mirrors AuditLogMapper.QueryAdminActionsAsync: allowlist + optional target + DB-side paging
+    public Task<IReadOnlyList<AuditLog>> QueryAdminActionsAsync(Guid? targetUserId, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var boundedPage = Math.Max(1, page);
+        var boundedPageSize = Math.Clamp(pageSize, 1, 100);
+        var filtered = Store.Where(log => AegisVault.Api.Data.Mappers.Audit.AuditLogMapper.AdminEventTypes.Contains(log.EventType));
+        if (targetUserId is not null) filtered = filtered.Where(log => log.TargetId == targetUserId);
+        var items = filtered
+            .OrderByDescending(log => log.SequenceNo)
+            .Skip((boundedPage - 1) * boundedPageSize)
+            .Take(boundedPageSize)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<AuditLog>>(items);
+    }
+
     public Task InsertAsync(AuditLog auditLog, CancellationToken cancellationToken)
     {
         if (Store.Any(log => log.SequenceNo == auditLog.SequenceNo))

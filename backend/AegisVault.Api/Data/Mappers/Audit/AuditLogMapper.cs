@@ -9,10 +9,12 @@ public class AuditLogMapper : iAuditLogMapper
 {
     private const long AuditAppendLockKey = 0x0A_E6_15_00_07;
     private readonly AuditDbContext db;
+    private readonly AuditReaderDbContext reader;
 
-    public AuditLogMapper(AuditDbContext db)
+    public AuditLogMapper(AuditDbContext db, AuditReaderDbContext reader)
     {
         this.db = db;
+        this.reader = reader;
     }
 
     public Task<AuditLog?> GetTipAsync(CancellationToken cancellationToken)
@@ -25,17 +27,50 @@ public class AuditLogMapper : iAuditLogMapper
 
     public Task<AuditLog?> GetByIdAsync(Guid auditLogId, CancellationToken cancellationToken)
     {
-        return db.AuditLogs
+        return reader.AuditLogs
             .AsNoTracking()
             .FirstOrDefaultAsync(log => log.AuditLogId == auditLogId, cancellationToken);
     }
 
     public async Task<IReadOnlyList<AuditLog>> GetRangeAsync(long firstSequenceNo, long lastSequenceNo, CancellationToken cancellationToken)
     {
-        return await db.AuditLogs
+        return await reader.AuditLogs
             .AsNoTracking()
             .Where(log => log.SequenceNo >= firstSequenceNo && log.SequenceNo <= lastSequenceNo)
             .OrderBy(log => log.SequenceNo)
+            .ToListAsync(cancellationToken);
+    }
+
+    // allowlist for the admin account-history views. Only these leak to admins; nothing else
+    // (login failures, user-level events) can surface through this path. Kept in sync with
+    // AdminActionAuditFilter.Mapped via a cross-check test.
+    public static readonly AuditEventType[] AdminEventTypes =
+    [
+        AuditEventType.ADMIN_ACCOUNT_DISABLED,
+        AuditEventType.ADMIN_ACCOUNT_ENABLED,
+        AuditEventType.ADMIN_ACCOUNT_UNLOCKED,
+        AuditEventType.ADMIN_PASSWORD_RESET_FORCED,
+        AuditEventType.ADMIN_ACTION,
+    ];
+
+    public async Task<IReadOnlyList<AuditLog>> QueryAdminActionsAsync(Guid? targetUserId, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var boundedPage = Math.Max(1, page);
+        var boundedPageSize = Math.Clamp(pageSize, 1, 100);
+
+        var query = reader.AuditLogs
+            .AsNoTracking()
+            .Where(log => AdminEventTypes.Contains(log.EventType));
+
+        if (targetUserId is not null)
+        {
+            query = query.Where(log => log.TargetId == targetUserId);
+        }
+
+        return await query
+            .OrderByDescending(log => log.SequenceNo)
+            .Skip((boundedPage - 1) * boundedPageSize)
+            .Take(boundedPageSize)
             .ToListAsync(cancellationToken);
     }
 
@@ -43,7 +78,7 @@ public class AuditLogMapper : iAuditLogMapper
     {
         var page = Math.Max(1, query.Page);
         var pageSize = Math.Clamp(query.PageSize, 1, 100);
-        IQueryable<AuditLog> auditLogs = db.AuditLogs.AsNoTracking();
+        IQueryable<AuditLog> auditLogs = reader.AuditLogs.AsNoTracking();
 
         if (query.From is not null)
         {
