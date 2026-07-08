@@ -33,7 +33,7 @@ namespace AegisVault.Api.Services.App
         // UML: CreateUserSession()
         public async Task<string> CreateUserSessionAsync(Guid userId, UserRole role, ClientType clientType, IPAddress? ipAddress, string? userAgent)
         {
-            var jti = Guid.NewGuid().ToString();
+            var jti = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();  // NFSR-3.2: 128-bit CSPRNG session id
             var issuedAt = DateTimeOffset.UtcNow;
             // DB row expiry is the sliding idle deadline; the JWT itself is valid up to the
             // absolute cap and every request slides the idle deadline forward (OnTokenValidated).
@@ -52,7 +52,7 @@ namespace AegisVault.Api.Services.App
         // protected routes so it can only be used to finish the TOTP step
         public async Task<string> CreatePendingAuthAsync(Guid userId, ClientType clientType, IPAddress? ipAddress, string? userAgent)
         {
-            var jti = Guid.NewGuid().ToString();
+            var jti = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();  // NFSR-3.2: 128-bit CSPRNG session id
             var issuedAt = DateTimeOffset.UtcNow;
             var expiresAt = issuedAt.AddMinutes(5);
 

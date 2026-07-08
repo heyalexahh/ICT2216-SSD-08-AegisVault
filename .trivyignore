@@ -7,6 +7,6 @@
 # findings disappear, and these lines become no-ops (safe to delete then).
 #
 # Review: remove after confirming the nginx base image ships >= 1.28.3-r4.
-CVE-2026-42055
-CVE-2026-49975
-CVE-2026-9256
+CVE-2026-42055 exp:2026-10-01
+CVE-2026-49975 exp:2026-10-01
+CVE-2026-9256 exp:2026-10-01
