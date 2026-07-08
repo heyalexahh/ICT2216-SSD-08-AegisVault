@@ -63,10 +63,24 @@ export function UserManagementPage() {
     return () => window.clearTimeout(timer);
   }, [loadUsers]);
 
+  function openDetails(user: AdminUser) {
+    // show the drawer immediately, then fill in the server-backed history once it loads so the
+    // panel survives refreshes (the old in-memory log reset on every reload)
+    setSelectedUser(user);
+    adminService
+      .getUserHistory(user.id)
+      .then((history) =>
+        setSelectedUser((current) => (current && current.id === user.id ? { ...current, history } : current)),
+      )
+      .catch(() => {
+        /* history is supplementary; leave the drawer usable if it fails */
+      });
+  }
+
   function handleAction(action: AdminActionKind, user: AdminUser) {
     triggerRef.current = document.activeElement as HTMLElement;
     if (action === "view") {
-      setSelectedUser(user);
+      openDetails(user);
       return;
     }
     setActionUser(user);

@@ -128,6 +128,14 @@ public class AuditCoreTests
             }
         }
 
+        public Task<IReadOnlyList<AuditLog>> QueryAdminActionsAsync(Guid? targetUserId, int page, int pageSize, CancellationToken cancellationToken)
+        {
+            lock (gate)
+            {
+                return Task.FromResult<IReadOnlyList<AuditLog>>(rows.OrderByDescending(row => row.SequenceNo).ToList());
+            }
+        }
+
         public Task<AuditLog> AppendWithLockAsync(Func<AuditLog?, AuditLog> createAuditLog, CancellationToken cancellationToken)
         {
             lock (gate)
