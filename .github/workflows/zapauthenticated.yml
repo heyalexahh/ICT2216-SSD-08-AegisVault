@@ -1,0 +1,63 @@
+# Authenticated DAST — Playwright drives the full password+TOTP login, then ZAP runs an
+# ACTIVE scan of the logged-in surface. Manual trigger only (active scans are slow and
+# send real attack payloads — safe here because the ephemeral CI stack is torn down after).
+name: ZAP Authenticated Active Scan
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zap-auth:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Build and start ephemeral stack
+        run: docker compose -f docker-compose.ci.yml up -d --build
+
+      - name: Wait for the app to answer
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/api/health >/dev/null 2>&1; then echo "up"; exit 0; fi
+            sleep 5
+          done
+          echo "app did not become healthy"; docker compose -f docker-compose.ci.yml logs --tail=100; exit 1
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "22" }
+
+      - name: Authenticate (Playwright + TOTP) and capture session
+        working-directory: security/zap
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"   # request API only — no browser needed
+        run: |
+          npm install
+          cd "$GITHUB_WORKSPACE"
+          node security/zap/authenticate.mjs
+          test -f security/zap/auth.env   # fail early if the login/capture didn't produce creds
+
+      - name: Let the ZAP container (uid 1000) write reports into the mount
+        run: chmod 777 security/zap
+
+      - name: ZAP authenticated active scan
+        run: |
+          docker run --rm --network host \
+            -v "${{ github.workspace }}/security/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap.sh -cmd -port 8090 -autorun /zap/wrk/zap-plan.yaml || true   # report, don't gate
+
+      - name: Upload ZAP report (DAST evidence)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: zap-authenticated-report
+          path: |
+            security/zap/zap-authenticated-report.html
+            security/zap/zap-authenticated-report.json
+          if-no-files-found: warn
+
+      - name: Tear down
+        if: always()
+        run: docker compose -f docker-compose.ci.yml down -v

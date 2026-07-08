@@ -634,7 +634,8 @@ namespace AegisVault.Api.Controllers
             "This password has appeared in a known data breach. Please choose a different password.";
 
         // SFR-1.3: small denylist of weak passwords that still pass the class rules.
-        // real production would use the Pwned Passwords API instead
+        // Defence-in-depth alongside the Have I Been Pwned breach check (IsPwnedAsync) already
+        // used in registration, recovery and password change.
         private static readonly HashSet<string> PasswordDenylist = new(StringComparer.OrdinalIgnoreCase)
         {
             "Password12345!", "Password12345@", "Password1234!!", "Password1!23456", "Passw0rd!Passw0rd!",

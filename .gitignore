@@ -19,3 +19,9 @@ frontend/dist/
 # misc
 .vs/
 .DS_Store
+
+# Authenticated-DAST runtime output (regenerated each scan — never commit)
+security/zap/auth.env
+security/zap/*.resolved.yaml
+security/zap/zap-run.log
+security/zap/zap-authenticated-report.*
