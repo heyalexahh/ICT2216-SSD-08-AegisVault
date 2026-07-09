@@ -24,7 +24,7 @@
     <PackageReference Include="NSec.Cryptography" Version="25.*" />
     <!-- FSR-7.1: pull the transitive Newtonsoft.Json (via Nethereum) up to a patched line
          so NU1903 (GHSA-5crp-9r3c-p9vr) doesn't ship. -->
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="Otp.NET" Version="1.4.1" />
   </ItemGroup>
 
