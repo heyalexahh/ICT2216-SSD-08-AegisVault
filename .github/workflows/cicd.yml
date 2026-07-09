@@ -79,7 +79,7 @@ jobs:
           trivy image "$IMG" --severity HIGH,CRITICAL --ignore-unfixed \
             --format sarif --output "trivy-${{ matrix.name }}.sarif" --exit-code 1
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.1
         if: always()
         with:
           name: trivy-image-${{ matrix.name }}
@@ -104,7 +104,7 @@ jobs:
             --format '{{.Manifest.Digest}}' > digest.txt
           cat digest.txt
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.1
         if: github.event_name == 'push'
         with:
           name: digest-${{ matrix.name }}
