@@ -35,7 +35,7 @@ jobs:
           - { name: frontend, context: ./frontend }
           - { name: nginx,    context: ./nginx }
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - id: vars
         run: |
@@ -117,7 +117,7 @@ jobs:
       contents: read              # deploy uses SSH/registry secrets, never the GITHUB_TOKEN's package scope
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       # FSR-7.3: pull the per-image digests captured by build-scan-push and expose them as env vars,
       # so the deploy pins each app image by @sha256 (see docker-compose.prod.yml).
